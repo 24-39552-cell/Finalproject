@@ -1,0 +1,44 @@
+{
+  "name": "binhs-attendance-system",
+  "version": "1.0.0",
+  "description": "IoT-Based Automated Attendance Monitoring System - Bulacnin Integrated National High School",
+  "main": "Attendance System/server.js",
+  "scripts": {
+    "start": "node \"Attendance System/server.js\"",
+    "dev": "node --watch \"Attendance System/server.js\"",
+    "test": "node --test \"Attendance System/server/tests/schedule-validation.test.js\" \"Attendance System/server/tests/schedule-controller.test.js\" \"Attendance System/server/tests/section-controller.test.js\" \"Attendance System/server/tests/camera-flash.test.js\" \"Attendance System/server/tests/mfa.test.js\" \"Attendance System/server/tests/auth-login.test.js\" \"Attendance System/server/tests/activity-log-auth.test.js\"",
+    "test:mfa": "node --test \"Attendance System/server/tests/mfa.test.js\"",
+    "test:auth": "node --test \"Attendance System/server/tests/auth-login.test.js\"",
+    "test:activity": "node --test \"Attendance System/server/tests/activity-log-auth.test.js\"",
+    "test:camera-flash": "node \"Attendance System/server/tests/camera-flash.test.js\"",
+    "test:schedule": "node --test \"Attendance System/server/tests/schedule-validation.test.js\" \"Attendance System/server/tests/schedule-controller.test.js\"",
+    "test:unit": "node \"Attendance System/server/tests/attendance-service.test.js\" && node \"Attendance System/server/tests/camera-service.test.js\" && node \"Attendance System/server/tests/controller-scope.test.js\" && node \"Attendance System/server/tests/fingerprint-client.test.js\" && node \"Attendance System/server/tests/fingerprint-service.test.js\" && node \"Attendance System/server/tests/frontend-adapter.test.js\" && node \"Attendance System/server/tests/timezone.test.js\""
+  },
+  "keywords": [
+    "attendance",
+    "iot",
+    "esp32",
+    "fingerprint",
+    "facial-recognition",
+    "supabase",
+    "express"
+  ],
+  "author": "BINHS Project Team",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.4",
+    "jpeg-js": "^0.4.4",
+    "nodemailer": "^10.6.1"
+  }
+}
