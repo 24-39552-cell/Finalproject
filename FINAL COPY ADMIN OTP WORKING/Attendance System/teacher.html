@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Attendance Portal Teacher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css?v=20261202_profile_dropdown">
+</head>
+
+<body>
+  <div class="app">
+    <header class="mobile-topbar">
+      <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="portal-sidebar">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+      <div class="mobile-brand">
+        <img class="school-logo" src="images/school-logo.png" alt="Bulacnin Integrated National High School logo">
+        <div class="mobile-brand-text">
+          <span class="mobile-brand-title">Teacher Portal</span>
+          <span class="mobile-brand-sub">Bulacnin Integrated National High School</span>
+        </div>
+      </div>
+    </header>
+    <div class="side-backdrop" id="side-backdrop" hidden></div>
+    <aside class="side" id="portal-sidebar">
+      <div class="brand">
+        <img class="school-logo" src="images/school-logo.png" alt="Bulacnin Integrated National High School logo">
+        <div class="brand-text">
+          <span class="brand-title">Teacher Portal</span>
+          <span class="brand-sub">Bulacnin Integrated National High School</span>
+        </div>
+        <button type="button" class="side-close-btn" id="side-close-btn" aria-label="Close navigation menu">&times;</button>
+      </div>
+      <div class="cls">Assigned class<b id="cl"></b></div>
+      <nav id="nav" aria-label="Main"></nav>
+      <div class="nav-footer">
+        <span class="nav-section-label">Other</span>
+        <button class="nav-faq" type="button" id="faq-btn" aria-label="Frequently Asked Questions">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>FAQ</span>
+        </button>
+        <a class="out" href="login.html">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Sign out</span>
+        </a>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="top">
+        <h1 id="ttl"></h1>
+        <div class="top-tools">
+          <form id="top-search-form" class="top-search" role="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+            <input id="top-search" type="search" placeholder="Search students or modules..."
+              aria-label="Search students or dashboard modules">
+          </form>
+          <button class="top-icon" type="button" data-top-go="att" aria-label="Open attendance" title="Attendance">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+          </button>
+          <button class="top-icon" type="button" data-top-go="rep" aria-label="Open reports" title="Reports">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4h16v12H7l-3 3z" />
+              <path d="M8 9h8M8 12h5" />
+            </svg>
+          </button>
+          <div class="top-date-wrap">
+            <button type="button" class="top-date" id="calendar-trigger" aria-haspopup="dialog" aria-expanded="false"
+              title="Click to open calendar and select date">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M16 3v4M8 3v4M3 11h18" />
+              </svg>
+              <span id="dt0"></span>
+              <svg class="date-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div id="calendar-popover" class="calendar-popover" style="display:none;" role="dialog"
+              aria-label="Select Date"></div>
+          </div>
+          <time id="portal-pht-clock" class="portal-pht-clock" aria-label="Philippine Standard Time"></time>
+        </div>
+        <div class="profile-menu-wrap" id="profile-menu-wrap">
+          <button type="button" class="who" id="profile-menu-toggle" aria-expanded="false" aria-controls="profile-dropdown">
+            <span class="user-avatar" id="user_initials" aria-hidden="true">TE</span>
+            <span class="user-copy"><strong id="who_name">Teacher</strong><small>Teacher</small></span>
+            <svg class="profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+          <div class="profile-dropdown" id="profile-dropdown" role="region" aria-labelledby="profile-dropdown-title" hidden>
+            <h2 id="profile-dropdown-title">Profile</h2>
+            <dl class="profile-details">
+              <div><dt>Full Name</dt><dd id="profile-full-name"></dd></div>
+              <div><dt>Email Address</dt><dd id="profile-email"></dd></div>
+              <div><dt>Grade Level</dt><dd id="profile-grade-level"></dd></div>
+              <div><dt>Assigned Class</dt><dd id="profile-assigned-class"></dd></div>
+            </dl>
+          </div>
+        </div>
+      </header>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <dialog id="dlg" aria-labelledby="dt">
+    <div class="dh">
+      <h2 id="dt"></h2><button type="button" class="x" data-x aria-label="Close">&times;</button>
+    </div>
+    <form id="df" class="db" novalidate></form>
+  </dialog>
+  <dialog id="rg" aria-labelledby="rt">
+    <div class="dh">
+      <h2 id="rt"></h2><button type="button" class="x" data-rx aria-label="Close">&times;</button>
+    </div>
+    <div class="db" id="rb"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Dedicated Full-Screen Attendance Kiosk Interface -->
+  <div id="kiosk-overlay" class="kiosk-overlay" style="display:none;" role="dialog" aria-modal="true"
+    aria-label="Attendance Kiosk"></div>
+
+  <!-- End Attendance Confirmation Dialog -->
+  <dialog id="kiosk-confirm-dlg" class="kiosk-confirm-dlg">
+    <div class="kiosk-confirm-card">
+      <div class="kiosk-confirm-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+          <line x1="12" y1="2" x2="12" y2="12" />
+        </svg>
+      </div>
+      <h2>End Attendance Session?</h2>
+      <p>Are you sure you want to end attendance? The kiosk will stop listening and return to the Class Schedule.
+        All recorded attendance entries will remain saved.</p>
+      <div class="kiosk-confirm-actions">
+        <button type="button" class="kiosk-btn-cancel" id="kiosk-cancel-end">Cancel</button>
+        <button type="button" class="kiosk-btn-confirm" id="kiosk-confirm-end">End Attendance</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="js/timezone.js"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/supabase-adapter.js?v=20261203a"></script>
+  <script src="js/fingerprint-client.js"></script>
+  <script src="js/teacher.js?v=20261202_profile_dropdown"></script>
+  <script src="js/faq.js?v=20261202_faq_dots_v2"></script>
+</body>
+
+</html>
