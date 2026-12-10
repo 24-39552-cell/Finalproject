@@ -29,6 +29,8 @@ class EmailDeliveryError extends Error {
     this.code = code;
     this.provider = options.provider || null;
     this.missingVariables = options.missingVariables || [];
+    this.responseCode = options.responseCode || null;
+    this.reason = options.reason || null;
     if (options.cause) this.cause = options.cause;
   }
 }
@@ -100,7 +102,11 @@ function getSmtpConfiguration(env = process.env) {
     throw new EmailDeliveryError(
       'EMAIL_NOT_CONFIGURED',
       'Gmail SMTP is not configured.',
-      { provider: 'smtp', missingVariables: missing }
+      {
+        provider: 'smtp',
+        missingVariables: missing,
+        reason: `missing ${missing.join(', ')}`,
+      }
     );
   }
 
@@ -145,7 +151,11 @@ function getRelayConfiguration(env = process.env) {
     throw new EmailDeliveryError(
       'EMAIL_NOT_CONFIGURED',
       'Gmail HTTPS Relay is not configured.',
-      { provider: 'relay', missingVariables: missing }
+      {
+        provider: 'relay',
+        missingVariables: missing,
+        reason: `missing ${missing.join(', ')}`,
+      }
     );
   }
 
@@ -213,9 +223,9 @@ async function relayRequest(message, config, attempt) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
   try {
-    const response = await fetch(config.url, {
+    let response = await fetch(config.url, {
       method: 'POST',
-      redirect: 'follow',
+      redirect: 'manual',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         secret: config.secret,
@@ -226,6 +236,42 @@ async function relayRequest(message, config, attempt) {
       }),
       signal: controller.signal,
     });
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      let destination;
+      try {
+        destination = new URL(location, config.url);
+      } catch (_error) {
+        throw new EmailDeliveryError(
+          'EMAIL_REJECTED',
+          'Gmail HTTPS Relay returned an invalid redirect.',
+          { provider: 'relay', reason: 'relay returned an invalid redirect' }
+        );
+      }
+      if (destination.protocol !== 'https:' ||
+          !destination.hostname.toLowerCase().endsWith('.googleusercontent.com')) {
+        throw new EmailDeliveryError(
+          'EMAIL_REJECTED',
+          'Gmail HTTPS Relay returned an unexpected redirect.',
+          { provider: 'relay', reason: 'relay redirected to an unexpected host' }
+        );
+      }
+
+      response = await fetch(destination, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        throw new EmailDeliveryError(
+          'EMAIL_REJECTED',
+          'Gmail HTTPS Relay returned more than one redirect.',
+          { provider: 'relay', reason: 'relay returned an unexpected second redirect' }
+        );
+      }
+    }
+
     const responseText = await response.text();
     let responseBody;
     try {
@@ -233,11 +279,47 @@ async function relayRequest(message, config, attempt) {
     } catch (_error) {
       responseBody = null;
     }
-    if (!response.ok || !responseBody || responseBody.ok !== true) {
+
+    if (!response.ok) {
       throw new EmailDeliveryError(
         'EMAIL_REJECTED',
         'Gmail HTTPS Relay rejected the message.',
-        { provider: 'relay' }
+        {
+          provider: 'relay',
+          responseCode: response.status,
+          reason: `relay returned HTTP ${response.status}`,
+        }
+      );
+    }
+    if (!responseBody) {
+      const contentType = response.headers.get('content-type') || '';
+      const isHtml = /text\/html/i.test(contentType) ||
+        /^\s*<(?:!doctype|html)\b/i.test(responseText);
+      throw new EmailDeliveryError(
+        'EMAIL_REJECTED',
+        'Gmail HTTPS Relay returned an invalid response.',
+        {
+          provider: 'relay',
+          responseCode: response.ok ? null : response.status,
+          reason: isHtml
+            ? 'relay returned HTML instead of JSON'
+            : 'relay returned an invalid JSON response',
+        }
+      );
+    }
+    if (responseBody.ok !== true) {
+      const relayError = String(responseBody.error || '');
+      const reason = relayError === 'Unauthorized.'
+        ? 'relay rejected request as unauthorized; check GMAIL_RELAY_SECRET and RELAY_SECRET'
+        : relayError === 'Invalid email message.'
+          ? 'relay rejected the email message as invalid'
+          : relayError === 'Email delivery failed.'
+            ? 'relay could not deliver the message; check Apps Script execution and Gmail quota'
+            : 'relay rejected the message';
+      throw new EmailDeliveryError(
+        'EMAIL_REJECTED',
+        'Gmail HTTPS Relay rejected the message.',
+        { provider: 'relay', reason }
       );
     }
   } catch (error) {
@@ -247,13 +329,21 @@ async function relayRequest(message, config, attempt) {
       throw new EmailDeliveryError(
         'EMAIL_UNREACHABLE',
         'Gmail HTTPS Relay is unreachable.',
-        { provider: 'relay', cause: error }
+        {
+          provider: 'relay',
+          cause: error,
+          reason: 'relay request timed out or could not connect',
+        }
       );
     }
     throw new EmailDeliveryError(
       'EMAIL_REJECTED',
       'Gmail HTTPS Relay rejected the message.',
-      { provider: 'relay', cause: error }
+      {
+        provider: 'relay',
+        cause: error,
+        reason: 'relay request failed unexpectedly',
+      }
     );
   } finally {
     clearTimeout(timeout);

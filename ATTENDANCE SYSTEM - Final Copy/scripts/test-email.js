@@ -107,6 +107,9 @@ function getReason(error, provider, recipientVariable, details) {
       ? `Email provider configuration is incomplete; set ${missing.join(', ')}.`
       : 'Email provider configuration is incomplete; check the provider settings.';
   }
+  if (error && /^[A-Za-z0-9 ,().:_-]{1,160}$/.test(String(error.reason || ''))) {
+    return error.reason;
+  }
   if (details.causeCode === 'EAUTH' || details.responseCode === 534 || details.responseCode === 535) {
     return 'Gmail rejected the SMTP credentials. Create a fresh Google App Password and update SMTP_PASS.';
   }

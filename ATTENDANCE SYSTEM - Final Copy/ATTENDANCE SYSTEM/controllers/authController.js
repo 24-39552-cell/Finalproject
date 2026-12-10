@@ -183,6 +183,17 @@ function logEmailFailure(context, error) {
     .find((value) => allowedCommands.has(value));
   const responseCode = [error && error.responseCode, cause && cause.responseCode]
     .find((value) => /^\d{3}$/.test(String(value || '')));
+  const allowedVariables = new Set([
+    'GMAIL_RELAY_URL',
+    'GMAIL_RELAY_SECRET',
+    'SMTP_USER',
+    'SMTP_PASS',
+    'SMTP_FROM',
+  ]);
+  const missingVariables = Array.isArray(error && error.missingVariables)
+    ? error.missingVariables.filter((name) => allowedVariables.has(name))
+    : [];
+  const safeReason = String(error && error.reason || '');
   console.error(`[Auth] ${context} email delivery failed.`, {
     code: getSafeEmailErrorCode(error),
     provider: error && ['smtp', 'relay'].includes(error.provider) ? error.provider : 'unknown',
@@ -191,6 +202,8 @@ function logEmailFailure(context, error) {
       : 'unknown',
     responseCode: responseCode || 'none',
     command: command || 'none',
+    missingVariables,
+    reason: /^[A-Za-z0-9 ,().:_-]{1,160}$/.test(safeReason) ? safeReason : 'unknown',
   });
 }
 

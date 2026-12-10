@@ -20,7 +20,7 @@ Anyone can reach the web-app endpoint, so keep `RELAY_SECRET` private and rotate
 Use your own test inbox and replace the placeholders locally. `-L` follows Google's HTTPS redirect.
 
 ```powershell
-curl.exe -L -X POST "https://script.google.com/macros/s/DEPLOYMENT_ID/exec" `
+curl.exe -L "https://script.google.com/macros/s/DEPLOYMENT_ID/exec" `
   -H "Content-Type: application/json" `
   --data-raw '{"secret":"REPLACE_WITH_RELAY_SECRET","to":"you@example.com","subject":"Relay test","body":"Test message"}'
 ```
