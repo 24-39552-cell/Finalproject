@@ -1,0 +1,38 @@
+{
+  "name": "binhs-attendance-system",
+  "version": "1.0.0",
+  "description": "IoT-Based Automated Attendance Monitoring System - Bulacnin Integrated National High School",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test:email": "node scripts/test-email.js"
+  },
+  "keywords": [
+    "attendance",
+    "iot",
+    "esp32",
+    "fingerprint",
+    "facial-recognition",
+    "supabase",
+    "express"
+  ],
+  "author": "BINHS Project Team",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.4",
+    "jpeg-js": "^0.4.4",
+    "nodemailer": "^10.6.1"
+  }
+}

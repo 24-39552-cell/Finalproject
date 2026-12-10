@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Attendance Check-in Terminal</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main class="kiosk-redirect" role="status" aria-live="polite">
+    <h1>Opening the attendance terminal…</h1>
+    <p>Your teacher sign-in session will be preserved.</p>
+    <a id="kiosk-redirect-link" href="teacher.html">Continue to Teacher Portal</a>
+  </main>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var target = 'teacher.html?start_kiosk=1';
+      var assignmentId = params.get('assignment_id');
+      if (assignmentId && /^\d+$/.test(assignmentId)) {
+        target += '&assignment_id=' + encodeURIComponent(assignmentId);
+      }
+      document.getElementById('kiosk-redirect-link').href = target;
+      window.location.replace(target);
+    })();
+  </script>
+</body>
+</html>
