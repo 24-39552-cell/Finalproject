@@ -9,7 +9,7 @@
  */
 const path = require('path');
 const fs = require('fs');
-const APP_DIR = path.join(__dirname, 'Attendance System');
+const APP_DIR = path.join(__dirname, 'ATTENDANCE SYSTEM - Final Copy');
 const BACKEND_DIR = path.join(APP_DIR, 'backend');
 const ROOT_ENV_PATH = path.join(__dirname, '.env');
 const FRONTEND_DIR = path.join(APP_DIR, 'frontend');
