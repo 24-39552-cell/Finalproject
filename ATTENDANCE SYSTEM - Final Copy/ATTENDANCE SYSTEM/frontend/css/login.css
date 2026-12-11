@@ -288,6 +288,8 @@ html, body {
 
 .input-icon {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   left: 1.25rem;
   color: #64748b;
   display: flex;
@@ -296,11 +298,13 @@ html, body {
 }
 
 .input-icon svg {
+  display: block;
   width: 21px;
   height: 21px;
 }
 
-#login input {
+#login input,
+#forgotPasswordForm input {
   min-height: 54px;
   padding: 0.9rem 1rem 0.9rem 3.75rem;
   border-color: #d8e1ec;
@@ -309,7 +313,21 @@ html, body {
   font-size: 0.92rem;
 }
 
-#login input:focus {
+#login input:focus,
+#forgotPasswordForm input:focus {
+  background-color: #ffffff;
+}
+
+#resetForm .input-wrapper input {
+  min-height: 54px;
+  padding: 0.9rem 3.25rem 0.9rem 3.75rem;
+  border-color: #d8e1ec;
+  border-radius: 12px;
+  background-color: #f7f9fc;
+  font-size: 0.92rem;
+}
+
+#resetForm .input-wrapper input:focus {
   background-color: #ffffff;
 }
 
@@ -343,6 +361,8 @@ input:focus {
 /* Password Eye Toggle */
 .eye {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   right: 0.65rem;
   background: none;
   border: none;
@@ -563,6 +583,186 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 
+dialog.forgot-password-dialog {
+  width: min(490px, calc(100vw - 32px));
+  max-width: 490px;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow-y: auto;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #1e293b;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.28);
+}
+
+dialog.forgot-password-dialog[open] {
+  animation: forgot-password-enter 180ms ease-out both;
+}
+
+dialog.forgot-password-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.forgot-password-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 28px 30px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.forgot-password-header .card-title {
+  margin: 0;
+  padding: 0;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.forgot-password-header .card-title::before {
+  display: none;
+}
+
+.forgot-password-header .x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0 -0.5rem 0 0;
+  padding: 0;
+  color: #64748b;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.forgot-password-header .x:hover {
+  color: #334155;
+  background: #f1f5f9;
+}
+
+.forgot-password-header .x svg {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.forgot-password-header .x:focus-visible,
+.forgot-password-submit:focus-visible {
+  outline: 3px solid rgba(34, 197, 94, 0.35);
+  outline-offset: 2px;
+}
+
+.forgot-password-body {
+  padding: 28px 30px 30px;
+}
+
+.forgot-password-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #eef1f8;
+  color: #475569;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.forgot-password-info svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--btn-green);
+}
+
+.forgot-password-info p {
+  margin: 0;
+}
+
+.forgot-password-dialog #forgotPasswordEmail {
+  min-height: 56px;
+  padding: 0.9rem 1rem 0.9rem 3.5rem;
+  border-color: #d8e1ec;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 1rem;
+}
+
+.forgot-password-dialog #forgotPasswordEmail:focus {
+  border-color: var(--btn-green);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(10, 92, 54, 0.14);
+}
+
+.forgot-password-dialog .input-icon {
+  left: 1.1rem;
+  color: #64748b;
+}
+
+.forgot-password-dialog .input-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.forgot-password-message {
+  height: 54px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  color: #065f46;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.forgot-password-message.error {
+  color: var(--err-color);
+}
+
+.forgot-password-message.success {
+  color: #065f46;
+}
+
+.forgot-password-dialog #forgotPasswordEmail[aria-invalid="true"] {
+  border-color: var(--err-color);
+}
+
+.forgot-password-dialog #forgotPasswordEmail[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+}
+
+.forgot-password-submit {
+  height: 58px;
+  margin-top: 18px;
+  padding: 0 1.5rem;
+  border-radius: 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+@keyframes forgot-password-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.forgot-password-dialog[open] {
+    animation: none;
+  }
+}
+
 .dh {
   display: flex;
   justify-content: space-between;
@@ -759,7 +959,8 @@ dialog::backdrop {
     font-size: 1rem;
   }
 
-  #login input {
+  #login input,
+  #forgotPasswordForm input {
     min-height: 50px;
     font-size: 1rem;
     padding-left: 3.3rem;
@@ -780,6 +981,15 @@ dialog::backdrop {
 
   .db {
     padding: 1.15rem;
+  }
+
+  dialog.forgot-password-dialog {
+    width: calc(100vw - 2rem);
+    padding: 1.5rem;
+  }
+
+  .forgot-password-message {
+    height: 72px;
   }
 
   .mfa-info-banner {

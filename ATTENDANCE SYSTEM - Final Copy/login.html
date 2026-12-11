@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="css/login.css?v=20261209_merged_login">
+  <link rel="stylesheet" href="css/login.css?v=20261211_forgot_password_modal">
 </head>
 
 <body>
@@ -164,19 +164,53 @@
 
           <div id="forgotPasswordArea" style="margin-top: 1rem; text-align: center;">
             <button type="button" id="forgotPasswordToggle" class="link">Forgot password?</button>
-            <form id="forgotPasswordForm" hidden novalidate style="margin-top: 1rem; text-align: left;">
-              <label for="forgotPasswordEmail">Teacher email address</label>
-              <input id="forgotPasswordEmail" name="email" type="email" autocomplete="email" required>
-              <div id="forgotPasswordMessage" role="status" aria-live="polite" style="margin-top: 0.75rem;"></div>
-              <button type="submit" class="btn" style="margin-top: 0.75rem; width: 100%; justify-content: center;">
-                Send reset link
-              </button>
-            </form>
           </div>
         </div>
       </section>
     </main>
   </div>
+
+  <dialog id="forgotPasswordDialog" class="forgot-password-dialog" role="dialog" aria-modal="true"
+    aria-labelledby="forgotPasswordTitle" aria-describedby="forgotPasswordInfo">
+    <div class="forgot-password-header">
+      <h2 id="forgotPasswordTitle" class="card-title">Forgot Password</h2>
+      <button type="button" id="forgotPasswordClose" class="x" aria-label="Close dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <div class="forgot-password-body">
+      <div id="forgotPasswordInfo" class="forgot-password-info">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="11" x2="12" y2="16" />
+          <circle cx="12" cy="7.5" r="0.6" fill="currentColor" stroke="none" />
+        </svg>
+        <p>Enter your registered staff email address and we'll send you a secure password reset link.</p>
+      </div>
+      <form id="forgotPasswordForm" novalidate>
+        <div class="input-wrapper">
+          <span class="input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="m3 7 9 6 9-6" />
+            </svg>
+          </span>
+          <label class="sr-only" for="forgotPasswordEmail">Registered email address</label>
+          <input id="forgotPasswordEmail" name="email" type="email" placeholder="Registered email address"
+            autocomplete="email" aria-describedby="forgotPasswordInfo forgotPasswordMessage" required>
+        </div>
+        <button type="submit" id="forgotPasswordSubmit" class="btn forgot-password-submit">
+          <span id="forgotPasswordSubmitLabel">Send Reset Link</span>
+        </button>
+        <div id="forgotPasswordMessage" class="forgot-password-message" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+  </dialog>
 
   <!-- Lockout Alert Modal Dialog -->
   <dialog id="lockoutDlg" aria-labelledby="lockoutTitle">
@@ -224,7 +258,7 @@
 
   <script src="js/supabase-config.js"></script>
   <script src="js/bcrypt.min.js"></script>
-  <script src="js/login.js?v=20261209_merged_login"></script>
+  <script src="js/login.js?v=20261211_forgot_password_modal"></script>
 </body>
 
 </html>

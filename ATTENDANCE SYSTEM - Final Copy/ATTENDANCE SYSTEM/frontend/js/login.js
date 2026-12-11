@@ -8,9 +8,13 @@
     label = document.getElementById("label"),
     tog = document.getElementById("toggle"),
     forgotPasswordToggle = document.getElementById("forgotPasswordToggle"),
+    forgotPasswordDialog = document.getElementById("forgotPasswordDialog"),
+    forgotPasswordClose = document.getElementById("forgotPasswordClose"),
     forgotPasswordForm = document.getElementById("forgotPasswordForm"),
     forgotPasswordEmail = document.getElementById("forgotPasswordEmail"),
-    forgotPasswordMessage = document.getElementById("forgotPasswordMessage");
+    forgotPasswordMessage = document.getElementById("forgotPasswordMessage"),
+    forgotPasswordSubmit = document.getElementById("forgotPasswordSubmit"),
+    forgotPasswordSubmitLabel = document.getElementById("forgotPasswordSubmitLabel");
 
   tog.addEventListener("click", function () {
     var show = pass.type === "password";
@@ -166,28 +170,100 @@
     }
   } catch (e) {}
 
-  if (forgotPasswordToggle && forgotPasswordForm) {
-    forgotPasswordToggle.addEventListener("click", function () {
-      forgotPasswordForm.hidden = !forgotPasswordForm.hidden;
-      if (forgotPasswordForm.hidden) return;
+  if (forgotPasswordToggle && forgotPasswordDialog && forgotPasswordForm) {
+    var previousBodyOverflow = "";
+    var pageContainer = document.querySelector(".page-container");
+    var previousPageOverflowY = "";
+    var forgotPasswordRequestId = 0;
+
+    function setForgotPasswordMessage(message, type) {
+      forgotPasswordMessage.textContent = message;
+      forgotPasswordMessage.classList.remove("error", "success");
+      if (type) forgotPasswordMessage.classList.add(type);
+    }
+
+    function openForgotPasswordDialog() {
+      if (forgotPasswordDialog.open) return;
+      setForgotPasswordMessage("", "");
+      forgotPasswordEmail.removeAttribute("aria-invalid");
       var currentEmail = user.value.trim();
-      if (currentEmail.indexOf("@") !== -1) forgotPasswordEmail.value = currentEmail;
-      if (forgotPasswordMessage) forgotPasswordMessage.textContent = "";
+      forgotPasswordEmail.value = currentEmail.indexOf("@") !== -1 ? currentEmail : "";
+      previousBodyOverflow = document.body.style.overflow;
+      previousPageOverflowY = pageContainer ? pageContainer.style.overflowY : "";
+      document.body.style.overflow = "hidden";
+      if (pageContainer) pageContainer.style.overflowY = "hidden";
+      forgotPasswordDialog.showModal();
       forgotPasswordEmail.focus();
+    }
+
+    function closeForgotPasswordDialog() {
+      if (forgotPasswordDialog.open) forgotPasswordDialog.close();
+    }
+
+    forgotPasswordToggle.addEventListener("click", openForgotPasswordDialog);
+    forgotPasswordClose.addEventListener("click", closeForgotPasswordDialog);
+    forgotPasswordDialog.addEventListener("click", function (event) {
+      if (event.target === forgotPasswordDialog) closeForgotPasswordDialog();
+    });
+    forgotPasswordDialog.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeForgotPasswordDialog();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      var focusable = forgotPasswordDialog.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusable.length) return;
+      var first = focusable[0];
+      var last = focusable[focusable.length - 1];
+      if (event.shiftKey &&
+          (document.activeElement === first || !forgotPasswordDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey &&
+          (document.activeElement === last || !forgotPasswordDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    forgotPasswordDialog.addEventListener("close", function () {
+      forgotPasswordRequestId += 1;
+      forgotPasswordForm.reset();
+      forgotPasswordEmail.removeAttribute("aria-invalid");
+      setForgotPasswordMessage("", "");
+      document.body.style.overflow = previousBodyOverflow;
+      if (pageContainer) pageContainer.style.overflowY = previousPageOverflowY;
+      forgotPasswordToggle.focus();
+    });
+    forgotPasswordEmail.addEventListener("input", function () {
+      if (forgotPasswordEmail.hasAttribute("aria-invalid")) {
+        forgotPasswordEmail.removeAttribute("aria-invalid");
+        setForgotPasswordMessage("", "");
+      }
     });
 
     forgotPasswordForm.addEventListener("submit", function (event) {
       event.preventDefault();
+      if (forgotPasswordSubmit.disabled) return;
       var emailAddress = forgotPasswordEmail.value.trim();
-      if (!emailAddress) {
-        forgotPasswordMessage.textContent = "Enter the email address registered to your teacher account.";
+      if (!emailAddress || !forgotPasswordEmail.validity.valid) {
+        forgotPasswordEmail.setAttribute("aria-invalid", "true");
+        setForgotPasswordMessage(
+          emailAddress ? "Enter a valid email address." :
+            "Enter the email address registered to your teacher account.",
+          "error"
+        );
         forgotPasswordEmail.focus();
         return;
       }
 
       var forgotEndpoint = "/api/auth/forgot-password";
-      forgotPasswordToggle.disabled = true;
-      forgotPasswordMessage.textContent = "Sending request…";
+      var requestId = ++forgotPasswordRequestId;
+      forgotPasswordSubmit.disabled = true;
+      forgotPasswordSubmitLabel.textContent = "Sending...";
+      setForgotPasswordMessage("", "");
       fetch(forgotEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -197,13 +273,18 @@
           if (!response.ok) {
             throw new Error(data.error || "Unable to process the request right now.");
           }
-          forgotPasswordMessage.textContent = data.message ||
-            "If an active teacher account matches that email, a password reset link will be sent.";
+          if (requestId !== forgotPasswordRequestId || !forgotPasswordDialog.open) return;
+          setForgotPasswordMessage(data.message ||
+            "If an active teacher account matches that email, a password reset link will be sent.",
+            "success");
         });
       }).catch(function () {
-        forgotPasswordMessage.textContent = "Unable to process the request right now. Please try again later.";
+        if (requestId === forgotPasswordRequestId && forgotPasswordDialog.open) {
+          setForgotPasswordMessage("Unable to process the request right now. Please try again later.", "error");
+        }
       }).finally(function () {
-        forgotPasswordToggle.disabled = false;
+        forgotPasswordSubmit.disabled = false;
+        forgotPasswordSubmitLabel.textContent = "Send Reset Link";
       });
     });
   }
@@ -410,9 +491,8 @@
 
   try {
     if (new URLSearchParams(window.location.search).get("action") === "forgot" &&
-        forgotPasswordForm) {
-      forgotPasswordForm.hidden = false;
-      forgotPasswordEmail.focus();
+        forgotPasswordDialog) {
+      forgotPasswordToggle.click();
     }
   } catch (e) {}
 })();
