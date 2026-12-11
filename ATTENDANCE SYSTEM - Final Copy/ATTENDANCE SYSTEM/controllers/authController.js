@@ -164,7 +164,26 @@ function getSafeEmailErrorCode(error) {
     : 'EMAIL_DELIVERY_FAILED';
 }
 
-function logEmailFailure(context, error) {
+function maskEmailForLog(email) {
+  const value = String(email || '').trim();
+  const atIndex = value.lastIndexOf('@');
+  if (atIndex <= 0 || atIndex === value.length - 1) return 'unknown';
+  return `${value.charAt(0)}***@${value.slice(atIndex + 1)}`;
+}
+
+function getSafeErrorCode(error) {
+  const code = String(error && error.code || '').toUpperCase();
+  return /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'unknown';
+}
+
+function logPasswordResetStage(stage, email, details = {}) {
+  console.info(`[Auth] Password reset ${stage}.`, {
+    recipient: maskEmailForLog(email),
+    ...details,
+  });
+}
+
+function logEmailFailure(context, error, recipient) {
   const cause = error && error.cause;
   const allowedCommands = new Set([
     'AUTH PLAIN',
@@ -197,6 +216,7 @@ function logEmailFailure(context, error) {
   console.error(`[Auth] ${context} email delivery failed.`, {
     code: getSafeEmailErrorCode(error),
     provider: error && ['smtp', 'relay'].includes(error.provider) ? error.provider : 'unknown',
+    ...(recipient ? { recipient: maskEmailForLog(recipient) } : {}),
     causeCode: cause && /^[A-Z0-9_]{1,40}$/i.test(String(cause.code || ''))
       ? String(cause.code).toUpperCase()
       : 'unknown',
@@ -621,6 +641,7 @@ const authController = {
     };
     try {
       const email = String(req.body && req.body.email || '').trim().toLowerCase();
+      logPasswordResetStage('request received', email);
       const ipLimit = await authStateService.consumeRateLimit(
         'forgot-password-ip',
         getClientIp(req),
@@ -628,9 +649,16 @@ const authController = {
         3600
       );
       if (!ipLimit.allowed) {
+        logPasswordResetStage('rate limit hit', email, {
+          scope: 'ip',
+          retryAfter: Number.isFinite(Number(ipLimit.retry_after))
+            ? Number(ipLimit.retry_after)
+            : null,
+        });
         return res.status(429).json(genericResponse);
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        logPasswordResetStage('request skipped', email, { reason: 'invalid_email_format' });
         return res.json(genericResponse);
       }
 
@@ -641,26 +669,64 @@ const authController = {
         3600
       );
       if (!accountLimit.allowed) {
+        logPasswordResetStage('rate limit hit', email, {
+          scope: 'account',
+          retryAfter: Number.isFinite(Number(accountLimit.retry_after))
+            ? Number(accountLimit.retry_after)
+            : null,
+        });
         return res.json(genericResponse);
       }
 
-      const user = await supabaseService.getUserByUsernameOrEmail(email);
-      if (!isActiveTeacher(user) || String(user.email || '').trim().toLowerCase() !== email) {
-        return res.json(genericResponse);
-      }
-
-      const resetToken = crypto.randomBytes(32).toString('hex');
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-      const resetLink = buildResetLink(req, resetToken);
-      await authStateService.createPasswordResetToken(user.id, resetToken, expiresAt);
+      let user;
       try {
-        await mfaService.sendPasswordResetEmail({
+        user = await supabaseService.getUserByUsernameOrEmail(email);
+      } catch (error) {
+        logPasswordResetStage('account lookup failed', email, { code: getSafeErrorCode(error) });
+        return next(new Error('Password reset request could not be completed.'));
+      }
+      if (!user) {
+        logPasswordResetStage('account not eligible', email, { reason: 'user_not_found' });
+        return res.json(genericResponse);
+      }
+      if (!isActiveTeacher(user)) {
+        const reason = normalizeRole(user.role) !== 'Teacher'
+          ? 'role_not_teacher'
+          : user.is_archived === true || user.is_archived === 1
+            ? 'account_archived'
+            : 'account_inactive';
+        logPasswordResetStage('account not eligible', email, { reason });
+        return res.json(genericResponse);
+      }
+      if (String(user.email || '').trim().toLowerCase() !== email) {
+        logPasswordResetStage('account not eligible', email, { reason: 'email_mismatch' });
+        return res.json(genericResponse);
+      }
+
+      let resetToken;
+      let resetLink;
+      try {
+        resetToken = crypto.randomBytes(32).toString('hex');
+        const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        resetLink = buildResetLink(req, resetToken);
+        await authStateService.createPasswordResetToken(user.id, resetToken, expiresAt);
+      } catch (error) {
+        logPasswordResetStage('token creation failed', email, { code: getSafeErrorCode(error) });
+        return next(new Error('Password reset request could not be completed.'));
+      }
+      try {
+        const delivery = await mfaService.sendPasswordResetEmail({
           to: email,
           fullName: user.full_name,
           resetLink,
         });
+        logPasswordResetStage('email sent OK', email, {
+          provider: delivery && ['smtp', 'relay'].includes(delivery.provider)
+            ? delivery.provider
+            : 'unknown',
+        });
       } catch (error) {
-        logEmailFailure('Password reset', error);
+        logEmailFailure('Password reset', error, email);
       }
       return res.json(genericResponse);
     } catch (error) {

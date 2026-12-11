@@ -348,7 +348,7 @@ const mfaService = {
   async sendPasswordResetEmail({ to, fullName, resetLink }) {
     const recipientName = String(fullName || 'Staff Member').replace(/[<>&"]/g, '');
     const safeLink = String(resetLink || '');
-    await emailService.sendEmail({
+    return emailService.sendEmail({
       to,
       subject: 'Password Reset Request — BINHS Attendance Portal',
       text: [
