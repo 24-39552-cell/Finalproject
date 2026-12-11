@@ -2839,10 +2839,16 @@
     var camConnected = false;
     var camFrameOnline = false;
     var camImageLoaded = false;
+    var camEnabled = true;
+    var camResumePending = false;
     var kioskStartedAt = Date.now();
     setKioskCameraStatus('CONNECTING CAMERA', '');
 
     function renderKioskCameraStatus() {
+      if (!camEnabled) {
+        setKioskCameraStatus('CAMERA OFF', '');
+        return;
+      }
       if (camFrameOnline && camImageLoaded) {
         setKioskCameraStatus('CAMERA LIVE', 'is-listening');
       } else if (camFrameOnline) {
@@ -2871,7 +2877,7 @@
     }
 
     function handleKioskCameraEvent(evt) {
-      if (!evt || stopped) return;
+      if (!evt || stopped || !camEnabled) return;
       var camResult = $('#kiosk-cam-result');
       var camPhoto = $('#kiosk-cam-result-photo');
       var camName = $('#kiosk-cam-result-name');
@@ -2970,13 +2976,95 @@
 
     var camStreamImg = $('#kiosk-cam-stream');
     var camViewport = $('#kiosk-cam-viewport');
+    var camToggleButton = $('#kiosk-camera-toggle');
+    var camPowerState = $('#kiosk-camera-power-state');
+    var camPlaceholder = $('#kiosk-camera-placeholder');
+    var camPlaceholderText = $('#kiosk-camera-placeholder-text');
+    var camRetryButton = $('#kiosk-camera-retry');
+    var camInstruction = $('#kiosk-camera-instruction');
     var camEventsTimer = null;
     var camEventsStopped = false;
     var lastEventSeq = 0;
     var camStreamPending = false;
     var camStreamRetryAt = 0;
+    var camEventsGeneration = 0;
+    var camStreamGeneration = 0;
+    var camCommandGeneration = 0;
+    var camCommandBusy = false;
+    var camEventsController = null;
+    var camStreamTokenController = null;
+    var camCommandController = null;
+
+    function renderKioskCameraToggle() {
+      if (camToggleButton) {
+        camToggleButton.setAttribute('aria-pressed', String(camEnabled));
+        camToggleButton.setAttribute('aria-label', camEnabled ? 'Hide camera' : 'Show camera');
+        camToggleButton.setAttribute('aria-busy', String(camCommandBusy));
+        camToggleButton.disabled = camCommandBusy;
+        camToggleButton.title = camEnabled ? 'Hide camera' : 'Show camera';
+        camToggleButton.innerHTML = camEnabled
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a11.8 11.8 0 0 1-3.1 3.9M6.2 6.2C3.5 7.8 2 12 2 12s3.5 7 10 7a10.6 10.6 0 0 0 4.1-.8"/></svg>';
+      }
+      if (camPowerState) camPowerState.textContent = camEnabled ? 'Camera On' : 'Camera Off';
+      if (camRetryButton) camRetryButton.disabled = camCommandBusy;
+      if (camViewport) camViewport.classList.toggle('is-camera-off', !camEnabled);
+      if (camInstruction) {
+        camInstruction.textContent = camEnabled
+          ? 'The ESP32-CAM is listening for a recognized student.'
+          : 'Turn on the camera to scan.';
+      }
+    }
+
+    function showKioskCameraPlaceholder(message, showRetry) {
+      if (camPlaceholder) {
+        camPlaceholder.hidden = false;
+        camPlaceholder.classList.toggle('is-error', Boolean(showRetry));
+      }
+      if (camPlaceholderText) camPlaceholderText.textContent = message;
+      if (camRetryButton) camRetryButton.hidden = !showRetry;
+    }
+
+    function hideKioskCameraPlaceholder() {
+      if (camPlaceholder) {
+        camPlaceholder.hidden = true;
+        camPlaceholder.classList.remove('is-error');
+      }
+      if (camRetryButton) camRetryButton.hidden = true;
+    }
+
+    function sendKioskCameraCommand(command) {
+      camCommandGeneration += 1;
+      var commandGeneration = camCommandGeneration;
+      if (camCommandController) camCommandController.abort();
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      camCommandController = controller;
+      camCommandBusy = true;
+      renderKioskCameraToggle();
+      var options = {
+        method: 'POST',
+        body: JSON.stringify({ command: command, assignment_id: Number(assignmentId) })
+      };
+      if (controller) options.signal = controller.signal;
+      return cameraApi('devices/' + encodeURIComponent(CAMERA_DEVICE_ID) + '/commands', options).then(function (response) {
+        if (commandGeneration !== camCommandGeneration) return null;
+        if (!response || response.ok !== true) throw new Error('The camera did not confirm the requested mode.');
+        return response;
+      }).finally(function () {
+        if (commandGeneration === camCommandGeneration) {
+          camCommandController = null;
+          camCommandBusy = false;
+          renderKioskCameraToggle();
+        }
+      });
+    }
 
     function stopKioskStream() {
+      camStreamGeneration += 1;
+      if (camStreamTokenController) {
+        camStreamTokenController.abort();
+        camStreamTokenController = null;
+      }
       if (camStreamImg) {
         camStreamImg.removeAttribute('src');
         camStreamImg.style.display = 'none';
@@ -2987,67 +3075,101 @@
     }
 
     function attachKioskStream() {
-      if (!camStreamImg || camEventsStopped || camStreamPending || Date.now() < camStreamRetryAt) return;
+      if (!camStreamImg || camEventsStopped || !camEnabled || camStreamPending || Date.now() < camStreamRetryAt) return;
       camStreamPending = true;
+      var streamGeneration = ++camStreamGeneration;
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      camStreamTokenController = controller;
       var tok = getCameraAuthToken();
-      fetch('/api/camera/stream-token?deviceId=' + encodeURIComponent(CAMERA_DEVICE_ID), {
+      var requestOptions = {
         method: 'POST',
-        headers: tok ? { Authorization: 'Bearer ' + tok } : {},
-      })
-        .then(function (res) { return res.ok ? res.json() : null; })
+        headers: tok ? { Authorization: tok } : {},
+      };
+      if (controller) requestOptions.signal = controller.signal;
+      showKioskCameraPlaceholder('Connecting to camera…', false);
+      fetch('/api/camera/stream-token?deviceId=' + encodeURIComponent(CAMERA_DEVICE_ID), requestOptions)
+        .then(function (res) {
+          if (!res.ok) throw new Error('Unable to get camera stream access.');
+          return res.json();
+        })
         .then(function (data) {
-          if (!camEventsStopped && camStreamImg && data && data.stream_token) {
+          if (streamGeneration !== camStreamGeneration || !camEnabled || camEventsStopped) return;
+          camStreamTokenController = null;
+          if (camStreamImg && data && data.stream_token) {
             camStreamImg.src = '/api/camera/stream?deviceId=' + encodeURIComponent(CAMERA_DEVICE_ID) +
               '&stream_token=' + encodeURIComponent(data.stream_token) + '&t=' + Date.now();
           } else {
-            camStreamPending = false;
-            camStreamRetryAt = Date.now() + 2000;
+            throw new Error('The camera stream could not be started.');
           }
         })
-        .catch(function () {
+        .catch(function (error) {
+          if (streamGeneration !== camStreamGeneration || !camEnabled || camEventsStopped) return;
+          camStreamTokenController = null;
           camStreamPending = false;
           camStreamRetryAt = Date.now() + 2000;
+          showKioskCameraPlaceholder(
+            error && error.name === 'AbortError'
+              ? 'Connecting to camera…'
+              : 'Unable to connect to the camera. Check the ESP32-CAM and retry.',
+            !(error && error.name === 'AbortError')
+          );
         });
     }
 
     if (camStreamImg) {
       camStreamImg.onload = function () {
-        if (!camEventsStopped) {
+        if (!camEventsStopped && camEnabled) {
           camStreamPending = false;
           camStreamRetryAt = 0;
           camImageLoaded = true;
           camStreamImg.style.display = 'block';
           if (camViewport) camViewport.classList.add('has-live-stream');
+          hideKioskCameraPlaceholder();
           if (!KIOSK_CAM_FEEDBACK_TIMER) renderKioskCameraStatus();
+          if (camResumePending) {
+            camResumePending = false;
+            sendKioskCameraCommand('attendance').then(function () {
+              if (!camEnabled || camEventsStopped) return;
+              if (!KIOSK_CAM_FEEDBACK_TIMER) renderKioskCameraStatus();
+            }).catch(function () {
+              if (!camEnabled || camEventsStopped) return;
+              showKioskCameraPlaceholder(
+                'Camera connected, but facial recognition could not start. Retry to reconnect.',
+                true
+              );
+              setKioskCameraStatus('SCAN PAUSED', 'is-error');
+            });
+          }
         }
       };
       camStreamImg.onerror = function () {
-        if (!camEventsStopped) {
+        if (!camEventsStopped && camEnabled) {
           camStreamPending = false;
           camStreamRetryAt = Date.now() + 2000;
           camImageLoaded = false;
           camStreamImg.style.display = 'none';
           if (camViewport) camViewport.classList.remove('has-live-stream');
+          showKioskCameraPlaceholder(
+            'The camera feed is unavailable. Check the ESP32-CAM and retry.',
+            true
+          );
           if (!KIOSK_CAM_FEEDBACK_TIMER) renderKioskCameraStatus();
         }
       };
     }
 
-    cameraApi('devices/' + encodeURIComponent(CAMERA_DEVICE_ID) + '/commands', {
-      method: 'POST',
-      body: JSON.stringify({ command: 'attendance', assignment_id: Number(assignmentId) })
-    }).catch(function () { }).then(function () {
-      if (!camEventsStopped) attachKioskStream();
-    });
-
     function pollCameraEvents() {
-      if (camEventsStopped || stopped) return;
+      if (camEventsStopped || stopped || !camEnabled) return;
+      var pollGeneration = camEventsGeneration;
       if (document.hidden) {
         camEventsTimer = setTimeout(pollCameraEvents, 1200);
         return;
       }
-      cameraApi('devices/' + encodeURIComponent(CAMERA_DEVICE_ID) + '/events?after_seq=' + lastEventSeq).then(function (res) {
-        if (camEventsStopped || stopped) return;
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      camEventsController = controller;
+      var requestOptions = controller ? { signal: controller.signal } : {};
+      cameraApi('devices/' + encodeURIComponent(CAMERA_DEVICE_ID) + '/events?after_seq=' + lastEventSeq, requestOptions).then(function (res) {
+        if (camEventsStopped || stopped || !camEnabled || pollGeneration !== camEventsGeneration) return;
         camConnected = Boolean(res && res.connected);
         camFrameOnline = Boolean(res && res.online);
         if (camFrameOnline) {
@@ -3059,6 +3181,10 @@
           }
         } else {
           stopKioskStream();
+          showKioskCameraPlaceholder(
+            'Camera offline. Check the ESP32-CAM connection and retry.',
+            true
+          );
           if (!KIOSK_CAM_FEEDBACK_TIMER) renderKioskCameraStatus();
         }
         (res && res.events ? res.events : []).forEach(function (evt) {
@@ -3066,22 +3192,125 @@
           handleKioskCameraEvent(evt);
         });
       }).catch(function () { }).then(function () {
-        if (!camEventsStopped && !stopped) {
+        if (camEventsController === controller) camEventsController = null;
+        if (!camEventsStopped && !stopped && camEnabled && pollGeneration === camEventsGeneration) {
           camEventsTimer = setTimeout(pollCameraEvents, 800);
         }
       });
     }
     pollCameraEvents();
 
-    KIOSK_CAMERA_STOP = function () {
-      camEventsStopped = true;
+    function setKioskCameraEnabled(enabled) {
+      if (camEnabled === enabled || camEventsStopped) return;
+      camEnabled = enabled;
+      camEventsGeneration += 1;
+      camResumePending = enabled;
+      camStreamRetryAt = 0;
       if (camEventsTimer) {
         clearTimeout(camEventsTimer);
         camEventsTimer = null;
       }
+      if (camEventsController) {
+        camEventsController.abort();
+        camEventsController = null;
+      }
       if (KIOSK_CAM_FEEDBACK_TIMER) {
         clearTimeout(KIOSK_CAM_FEEDBACK_TIMER);
         KIOSK_CAM_FEEDBACK_TIMER = null;
+      }
+      var camResult = $('#kiosk-cam-result');
+      if (camResult) {
+        camResult.hidden = true;
+        camResult.classList.remove('is-unregistered');
+      }
+      renderKioskCameraToggle();
+
+      if (!enabled) {
+        stopKioskStream();
+        setKioskCameraStatus('CAMERA OFF', '');
+        showKioskCameraPlaceholder('Camera is turned off. Turn it on to scan.', false);
+        sendKioskCameraCommand('idle').catch(function () {
+          if (!camEnabled && !camEventsStopped) {
+            showKioskCameraPlaceholder('Could not confirm the camera is paused. Retry to send the stop command.', true);
+          }
+        });
+        return;
+      }
+
+      camImageLoaded = false;
+      camFrameOnline = false;
+      camConnected = false;
+      setKioskCameraStatus('CONNECTING CAMERA', '');
+      showKioskCameraPlaceholder('Connecting to camera…', false);
+      sendKioskCameraCommand('preview').then(function () {
+        if (!camEnabled || camEventsStopped) return;
+        pollCameraEvents();
+        attachKioskStream();
+      }).catch(function () {
+        if (!camEnabled || camEventsStopped) return;
+        showKioskCameraPlaceholder('Unable to reconnect to the camera. Retry to try again.', true);
+        setKioskCameraStatus('CAMERA OFFLINE', 'is-error');
+      });
+    }
+
+    if (camToggleButton) {
+      camToggleButton.addEventListener('click', function () {
+        setKioskCameraEnabled(!camEnabled);
+      });
+    }
+    if (camRetryButton) {
+      camRetryButton.addEventListener('click', function () {
+        camStreamRetryAt = 0;
+        if (!camEnabled) {
+          sendKioskCameraCommand('idle').then(function () {
+            if (!camEnabled) showKioskCameraPlaceholder('Camera is turned off. Turn it on to scan.', false);
+          }).catch(function () {
+            if (!camEnabled) showKioskCameraPlaceholder('Could not confirm the camera is paused. Retry to send the stop command.', true);
+          });
+          return;
+        }
+        camResumePending = true;
+        stopKioskStream();
+        showKioskCameraPlaceholder('Connecting to camera…', false);
+        sendKioskCameraCommand('preview').then(function () {
+          if (!camEnabled || camEventsStopped) return;
+          attachKioskStream();
+        }).catch(function () {
+          if (!camEnabled || camEventsStopped) return;
+          showKioskCameraPlaceholder('Unable to reconnect to the camera. Retry to try again.', true);
+        });
+      });
+    }
+    renderKioskCameraToggle();
+    showKioskCameraPlaceholder('Connecting to camera…', false);
+    sendKioskCameraCommand('attendance').then(function () {
+      if (!camEventsStopped && camEnabled) attachKioskStream();
+    }).catch(function () {
+      if (!camEventsStopped && camEnabled) {
+        showKioskCameraPlaceholder('Unable to start facial recognition. Retry to reconnect.', true);
+        setKioskCameraStatus('CAMERA OFFLINE', 'is-error');
+      }
+    });
+
+    KIOSK_CAMERA_STOP = function () {
+      camEventsStopped = true;
+      camEnabled = false;
+      camEventsGeneration += 1;
+      if (camEventsTimer) {
+        clearTimeout(camEventsTimer);
+        camEventsTimer = null;
+      }
+      if (camEventsController) {
+        camEventsController.abort();
+        camEventsController = null;
+      }
+      if (KIOSK_CAM_FEEDBACK_TIMER) {
+        clearTimeout(KIOSK_CAM_FEEDBACK_TIMER);
+        KIOSK_CAM_FEEDBACK_TIMER = null;
+      }
+      if (camCommandController) {
+        camCommandController.abort();
+        camCommandController = null;
       }
       if (camStreamImg) {
         stopKioskStream();
@@ -3110,7 +3339,7 @@
         (Array.isArray(records) ? records : []).forEach(function (record) {
           var isNew = !firstPoll;
           var checkin = rememberKioskCheckin(record);
-          if (isNew && checkin && checkin.method === 'Facial Recognition') {
+          if (camEnabled && isNew && checkin && checkin.method === 'Facial Recognition') {
             setKioskCameraStatus('VERIFIED', 'is-verified');
             setKioskFeedback(
               'face_success',
@@ -3254,6 +3483,17 @@
       '</div>' +
       '<div class="kiosk-camera-viewport" id="kiosk-cam-viewport">' +
       '<img id="kiosk-cam-stream" class="kiosk-cam-stream" alt="Live ESP32-CAM sensor stream" style="display:none">' +
+      '<div class="kiosk-camera-controls">' +
+      '<span class="kiosk-camera-power-state" id="kiosk-camera-power-state">Camera On</span>' +
+      '<button type="button" class="kiosk-camera-toggle" id="kiosk-camera-toggle" aria-pressed="true" aria-label="Hide camera" title="Hide camera">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>' +
+      '</button>' +
+      '</div>' +
+      '<div class="kiosk-camera-placeholder" id="kiosk-camera-placeholder" role="status" aria-live="polite" hidden>' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a11.8 11.8 0 0 1-3.1 3.9M6.2 6.2C3.5 7.8 2 12 2 12s3.5 7 10 7a10.6 10.6 0 0 0 4.1-.8"/></svg>' +
+      '<p id="kiosk-camera-placeholder-text">Connecting to camera…</p>' +
+      '<button type="button" class="kiosk-camera-retry" id="kiosk-camera-retry" hidden>Retry</button>' +
+      '</div>' +
       '<div class="kiosk-reticle">' +
       '<span class="kiosk-corner kiosk-corner-tl"></span>' +
       '<span class="kiosk-corner kiosk-corner-tr"></span>' +
@@ -3272,7 +3512,7 @@
       '<div class="kiosk-card-footer">' +
       '<p class="kiosk-instruction-note">' +
       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' +
-      '<span>The ESP32-CAM is listening for a recognized student.</span>' +
+      '<span id="kiosk-camera-instruction">The ESP32-CAM is listening for a recognized student.</span>' +
       '</p>' +
       '<button type="button" class="btn flash-toggle kiosk-camera-flash" id="kiosk-camera-flash" aria-pressed="false">' +
       '<span>Flash: Off</span>' +
