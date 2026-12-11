@@ -12,6 +12,17 @@ process.env.ADMIN_OTP_EMAIL = 'admin@example.invalid';
 const state = {
   mfaTicket: 'opaque-test-ticket',
   databaseLookups: 0,
+  authClientCalls: 0,
+  passwordHistory: {
+    '10': [{
+      password_hash: bcrypt.hashSync('old-teacher-password', 4),
+      hash_scheme: 'bcrypt',
+    }],
+    '11': [{
+      password_hash: bcrypt.hashSync('old-admin-password', 4),
+      hash_scheme: 'bcrypt',
+    }],
+  },
   profile: {
     id: 7,
     email: 'admin@example.invalid',
@@ -50,6 +61,7 @@ stubModule('../backend/config/supabase', {
     },
   },
   createAuthClient() {
+    state.authClientCalls += 1;
     throw new Error('Configured-admin authentication should not create a Supabase auth client.');
   },
 });
@@ -59,6 +71,9 @@ stubModule('../backend/services/authStateService', {
     return { allowed: true, attempts: 1, retry_after: 0 };
   },
   async clearRateLimit() {},
+  async getPasswordHistory(userId) {
+    return state.passwordHistory[String(userId)] || [];
+  },
   async getMfaTicket() {
     return { email: state.profile.email };
   },
@@ -92,6 +107,24 @@ stubModule('../backend/services/supabaseService', {
         role: 'Teacher',
         is_active: true,
         password_hash: bcrypt.hashSync('teacher-test-password', 4),
+      },
+      'previous-teacher': {
+        id: 10,
+        username: 'previous-teacher',
+        email: 'previous-teacher@example.invalid',
+        full_name: 'Previous Password Teacher',
+        role: 'Teacher',
+        is_active: true,
+        password_hash: bcrypt.hashSync('current-teacher-password', 4),
+      },
+      'previous-admin': {
+        id: 11,
+        username: 'previous-admin',
+        email: 'previous-admin@example.invalid',
+        full_name: 'Previous Password Administrator',
+        role: 'Administrator',
+        is_active: true,
+        password_hash: bcrypt.hashSync('current-admin-password', 4),
       },
     };
     return accounts[identifier] || null;
@@ -220,6 +253,55 @@ test('a configured admin with a wrong password is not checked as a database acco
 
   assert.equal(result.statusCode, 401);
   assert.equal(state.databaseLookups, lookupsBeforeLogin);
+});
+
+test('a previous teacher password is rejected before Supabase Auth can accept it', async () => {
+  const authCallsBeforeLogin = state.authClientCalls;
+  const result = await invoke(authController.login, {
+    body: {
+      username: 'previous-teacher',
+      password: 'old-teacher-password',
+    },
+    ip: '127.0.0.1',
+  });
+
+  assert.equal(result.statusCode, 401);
+  assert.equal(result.body.code, 'PASSWORD_ALREADY_CHANGED');
+  assert.equal(
+    result.body.error,
+    'This password was already changed. You can no longer log in with it. Please use your new password, or use Forgot password to reset it.'
+  );
+  assert.equal(result.body.attempts, 1);
+  assert.equal(state.authClientCalls, authCallsBeforeLogin);
+});
+
+test('an unrelated wrong password keeps the existing generic login error', async () => {
+  const result = await invoke(authController.login, {
+    body: {
+      username: 'previous-teacher',
+      password: 'unrelated-wrong-password',
+    },
+    ip: '127.0.0.1',
+  });
+
+  assert.equal(result.statusCode, 401);
+  assert.equal(result.body.error, 'Invalid email or password.');
+  assert.equal(result.body.code, undefined);
+});
+
+test('database-backed administrator previous passwords are rejected before MFA', async () => {
+  const authCallsBeforeLogin = state.authClientCalls;
+  const result = await invoke(authController.login, {
+    body: {
+      username: 'previous-admin',
+      password: 'old-admin-password',
+    },
+    ip: '127.0.0.1',
+  });
+
+  assert.equal(result.statusCode, 401);
+  assert.equal(result.body.code, 'PASSWORD_ALREADY_CHANGED');
+  assert.equal(state.authClientCalls, authCallsBeforeLogin);
 });
 
 test('OTP verification issues an MFA-verified admin token and admin auth rejects unverified tokens', async () => {

@@ -9,6 +9,7 @@ const { supabase, createAuthClient } = require('../backend/config/supabase');
 const supabaseService = require('../backend/services/supabaseService');
 const authStateService = require('../backend/services/authStateService');
 const mfaService = require('../backend/services/mfaService');
+const passwordHistoryService = require('../backend/services/passwordHistoryService');
 const { signSessionToken, revokeSessionToken, extractToken } = require('../backend/middleware/auth');
 
 function normalizeRole(role) {
@@ -74,9 +75,17 @@ function resolveConfiguredAdminEmail(identifier) {
 }
 
 function logAuthentication({ user, identifier, role, action, result, details, req }) {
+  const displayName = user && String(user.full_name || '').trim();
+  const fallbackIdentifier = String(identifier || '').includes('@')
+    ? maskEmailForLog(identifier)
+    : identifier;
   return supabaseService.createLog({
     user_id: user ? user.id : null,
-    user_name: user ? (user.full_name || user.email || identifier) : 'Unrecognized account',
+    user_name: user
+      ? (displayName && !displayName.includes('@')
+        ? displayName
+        : (user.email ? maskEmailForLog(user.email) : fallbackIdentifier))
+      : 'Unrecognized account',
     role: (user && normalizeRole(user.role)) || role || 'Unknown',
     action,
     category: 'Authentication',
@@ -88,6 +97,8 @@ function logAuthentication({ user, identifier, role, action, result, details, re
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOGIN_WINDOW_SECONDS = 60;
+const PREVIOUS_PASSWORD_ERROR =
+  'This password was already changed. You can no longer log in with it. Please use your new password, or use Forgot password to reset it.';
 
 function getClientIp(req) {
   return String(req.ip || req.socket && req.socket.remoteAddress || 'unknown');
@@ -309,7 +320,7 @@ const authController = {
         });
       }
 
-      const handleFailedAuth = async (errMsg, user) => {
+      const handleFailedAuth = async (errMsg, user, code) => {
         const remainingAttempts = Math.max(0, MAX_FAILED_ATTEMPTS - rateStatus.attempts);
         const role = normalizeRole(user && user.role) ||
           (configuredAdminIdentifier ? 'Administrator' : 'Unknown');
@@ -325,6 +336,7 @@ const authController = {
         return res.status(401).json({
           ok: false,
           error: errMsg || 'Invalid email or password.',
+          ...(code ? { code } : {}),
           attempts: rateStatus.attempts,
           remainingAttempts
         });
@@ -437,7 +449,44 @@ const authController = {
         return res.status(403).json({ ok: false, error: 'Your account role is not authorized to sign in.' });
       }
 
-      let authenticated = false;
+      const authenticated = await passwordHistoryService.matchesPasswordHash(
+        password,
+        user.password_hash
+      );
+      if (!authenticated) {
+        const previouslyUsed = user.id != null &&
+          await passwordHistoryService.matchesPasswordHistory(password, user.id);
+        if (previouslyUsed) {
+          return handleFailedAuth(
+            PREVIOUS_PASSWORD_ERROR,
+            user,
+            'PASSWORD_ALREADY_CHANGED'
+          );
+        }
+        return handleFailedAuth('Invalid email or password.', user);
+      }
+
+      if (passwordHistoryService.isSha256Hash(user.password_hash)) {
+        try {
+          const upgradedHash = await bcrypt.hash(password, 10);
+          const { data: upgradedRows, error: upgradeError } = await supabase
+            .from('users')
+            .update({ password_hash: upgradedHash })
+            .eq('id', user.id)
+            .select('id');
+          if (upgradeError) throw upgradeError;
+          if (!upgradedRows || !upgradedRows.length) {
+            throw new Error('Legacy password hash upgrade did not update a user.');
+          }
+          user.password_hash = upgradedHash;
+        } catch (upgradeError) {
+          console.warn('[Auth] Legacy password hash upgrade failed.', {
+            user_id: String(user.id),
+            code: getSafeErrorCode(upgradeError),
+          });
+        }
+      }
+
       let authAccessToken = null;
       let authRefreshToken = null;
       if (user.email) {
@@ -448,34 +497,12 @@ const authController = {
             password
           });
           if (!error && data && data.session) {
-            authenticated = true;
             authAccessToken = data.session.access_token || null;
             authRefreshToken = data.session.refresh_token || null;
           }
         } catch (_authError) {
-          // Check the Supabase profile hash below when Auth has not been synchronized.
+          // The verified profile hash remains authoritative when Auth is not synchronized.
         }
-      }
-
-      if (!authenticated && user.password_hash) {
-        if (user.password_hash.startsWith('$2a$') || user.password_hash.startsWith('$2b$')) {
-          authenticated = bcrypt.compareSync(password, user.password_hash);
-        } else {
-          const sha256 = crypto.createHash('sha256').update(password).digest('hex');
-          authenticated = user.password_hash === sha256;
-          if (authenticated) {
-            try {
-              const upgradedHash = bcrypt.hashSync(password, 10);
-              await supabase.from('users').update({ password_hash: upgradedHash }).eq('id', user.id);
-            } catch (upgradeError) {
-              console.warn('[Auth] Legacy password hash upgrade failed:', upgradeError.message);
-            }
-          }
-        }
-      }
-
-      if (!authenticated) {
-        return handleFailedAuth('Invalid email or password.', user);
       }
 
       await clearLoginLockouts(identifier, user);
@@ -844,7 +871,7 @@ const authController = {
 
       const { data: user, error: userError } = await supabase
         .from('users')
-        .select('id, email, username, full_name, role, is_active, is_archived')
+        .select('id, email, username, full_name, role, is_active, is_archived, password_hash')
         .eq('id', resetRecord.user_id)
         .maybeSingle();
       if (userError) throw userError;
@@ -865,17 +892,52 @@ const authController = {
         });
       }
 
+      if (await passwordHistoryService.isPasswordReused(password, user.id, user.password_hash)) {
+        return res.status(400).json({
+          ok: false,
+          code: 'PASSWORD_REUSE',
+          error: "You can't reuse your current password or any of your last 5 passwords. Please choose a different password.",
+        });
+      }
+
+      const previousHash = await passwordHistoryService.preparePreviousPasswordHash(user.password_hash);
       const hash = await bcrypt.hash(password, 10);
-      const completion = await authStateService.completePasswordReset(token, hash);
+      const completion = await authStateService.completePasswordReset(
+        token,
+        hash,
+        previousHash.expectedHash,
+        previousHash.legacyHistoryHash
+      );
+      if (completion && completion.status === 'conflict') {
+        return res.status(409).json({
+          ok: false,
+          error: 'The account password changed while this reset was being processed. Please request a new reset link.',
+        });
+      }
       if (!completion || completion.status !== 'consumed' || String(completion.user_id) !== String(user.id)) {
         return res.status(400).json({ ok: false, error: 'This reset link is invalid or expired.' });
       }
 
       await clearLoginLockouts(user.email, user);
 
+      let authPasswordSynced = null;
+      try {
+        const syncResult = await authStateService.updateSupabaseAuthPasswordByEmail(
+          user.email,
+          password
+        );
+        if (syncResult.found) authPasswordSynced = true;
+      } catch (syncError) {
+        authPasswordSynced = false;
+        console.error('[Auth] Supabase password synchronization failed.', {
+          user_id: String(user.id),
+          code: getSafeErrorCode(syncError),
+        });
+      }
+
       await supabaseService.createLog({
         user_id: user.id,
-        user_name: user.full_name || user.email,
+        user_name: user.full_name || maskEmailForLog(user.email),
         role: user.role || 'Teacher',
         action: 'PASSWORD_RESET',
         category: 'Account Creation and Modification',
@@ -897,9 +959,14 @@ const authController = {
       return res.json({
         ok: true,
         notification_sent: notificationSent,
-        message: notificationSent
-          ? 'Password reset successfully.'
-          : 'Password reset successfully, but the notification email could not be sent.',
+        auth_password_synced: authPasswordSynced,
+        message: !notificationSent && authPasswordSynced === false
+          ? 'Password reset successfully, but the notification email could not be sent and the sign-in provider could not be updated. Please contact the administrator if you cannot sign in.'
+          : !notificationSent
+            ? 'Password reset successfully, but the notification email could not be sent.'
+            : authPasswordSynced === false
+              ? 'Password reset successfully, but the sign-in provider could not be updated. Please contact the administrator if you cannot sign in.'
+              : 'Password reset successfully.',
       });
     } catch (err) {
       next(err);

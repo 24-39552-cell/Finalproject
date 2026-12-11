@@ -138,12 +138,61 @@ async function consumePasswordResetToken(token) {
   return throwOnError(result);
 }
 
-async function completePasswordReset(token, passwordHash) {
+async function getPasswordHistory(userId) {
+  if (userId == null) throw new Error('A user ID is required to read password history.');
+  const { data, error } = await supabase
+    .from('password_history')
+    .select('password_hash, hash_scheme, changed_at')
+    .eq('user_id', String(userId))
+    .order('changed_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(5);
+  if (error) throw error;
+  return data || [];
+}
+
+async function completePasswordReset(token, passwordHash, expectedOldHash, legacyHistoryHash) {
   const result = await supabase.rpc('complete_teacher_password_reset', {
     p_token_hash: hashOpaqueToken(token),
     p_password_hash: passwordHash,
+    p_expected_old_password_hash: expectedOldHash,
+    p_legacy_history_hash: legacyHistoryHash,
   });
   return throwOnError(result);
+}
+
+async function changeUserPassword(userId, passwordHash, expectedOldHash, legacyHistoryHash) {
+  const result = await supabase.rpc('change_user_password_with_history', {
+    p_user_id: String(userId),
+    p_password_hash: passwordHash,
+    p_expected_old_password_hash: expectedOldHash,
+    p_legacy_history_hash: legacyHistoryHash,
+  });
+  return throwOnError(result);
+}
+
+async function updateSupabaseAuthPasswordByEmail(email, password) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('An email address is required to synchronize authentication.');
+
+  const perPage = 1000;
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    const users = data && Array.isArray(data.users) ? data.users : [];
+    const authUser = users.find((user) =>
+      String(user.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (authUser) {
+      const { error: updateError } = await supabase.auth.admin.updateUserById(
+        authUser.id,
+        { password }
+      );
+      if (updateError) throw updateError;
+      return { found: true };
+    }
+    if (users.length < perPage) return { found: false };
+  }
 }
 
 async function revokeSessionToken(token, expiresAt) {
@@ -234,6 +283,7 @@ async function clearRateLimit(scope, subject) {
 }
 
 module.exports = {
+  changeUserPassword,
   clearRateLimit,
   completePasswordReset,
   completeMfaResend,
@@ -242,6 +292,7 @@ module.exports = {
   consumeRateLimit,
   createPasswordResetToken,
   getMfaTicket,
+  getPasswordHistory,
   getRateLimitStatus,
   getPasswordResetToken,
   hashOpaqueToken,
@@ -253,4 +304,5 @@ module.exports = {
   reserveMfaResend,
   revokeSessionToken,
   revokeUserSessions,
+  updateSupabaseAuthPasswordByEmail,
 };

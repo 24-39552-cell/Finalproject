@@ -771,10 +771,47 @@
     var assignmentScheduleWrite = base === 'users.php' &&
       ['POST', 'PUT', 'PATCH'].indexOf(method) >= 0 &&
       body && Array.isArray(body.assignments);
+    var passwordSensitiveUserWrite = base === 'users.php' &&
+      (method === 'POST' ||
+        (method === 'PUT' && body && body.password) ||
+        (method === 'PATCH' && query.action === 'reset_password'));
     var useBackendApi = scheduleWrite || sectionCreate || archiveRequest || adminSoftDelete || assignmentScheduleWrite ||
+      passwordSensitiveUserWrite ||
       (hasExpressSession && isHttpOrigin) ||
       (currentUser && currentUser.token &&
         !(typeof sessionAccessToken === 'string' && sessionAccessToken.split('.').length === 3));
+
+    function requestBackendApi(endpoint, requestMethod, requestBody) {
+      if (!isHttpOrigin) {
+        return Promise.reject(new Error('Password changes require the authenticated server API.'));
+      }
+      var apiToken = (currentUser && currentUser.token) || sessionAccessToken;
+      if (!apiToken) return Promise.reject(new Error('Unauthorized'));
+      var headers = {
+        Authorization: 'Bearer ' + apiToken,
+        'X-Session-Token': apiToken
+      };
+      var requestOptions = { method: requestMethod, headers: headers };
+      if (requestBody !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        requestOptions.body = JSON.stringify(requestBody);
+      }
+      return fetch(apiBase + '/api/' + endpoint, requestOptions).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          if (!response.ok) {
+            if (response.status === 401) {
+              sessionStorage.clear();
+              global.location.href = 'login.html';
+            }
+            throw new Error(data.error || data.message || 'Server request failed (' + response.status + ').');
+          }
+          if (data && data.auth_password_synced === false) {
+            throw new Error('The password was changed, but the sign-in provider could not be updated. Contact the administrator.');
+          }
+          return data;
+        });
+      });
+    }
 
     function handleSupabaseArchive() {
       var isAdmin = currentUser && String(currentUser.role || '').toLowerCase() === 'administrator';
@@ -1007,6 +1044,9 @@
               global.location.href = 'login.html';
             }
             throw new Error(message || 'Server request failed (' + response.status + ').');
+          }
+          if (data && data.auth_password_synced === false) {
+            throw new Error('The password was changed, but the sign-in provider could not be updated. Contact the administrator.');
           }
           if (base === 'reports.php' && query.export === 'excel' && typeof data === 'string') {
             var reportBlob = new Blob([data], { type: 'text/csv;charset=utf-8;' });
@@ -2504,136 +2544,24 @@
       }
 
       if (method === 'POST') {
-        var cleanEmail = String(body.email || '').trim().toLowerCase();
-        var emailValidation = validateEmailFormat(cleanEmail);
-        if (!emailValidation.valid) {
-          return Promise.reject(new Error(emailValidation.error));
-        }
-
-        var cleanFullName = String(body.full_name || '').trim();
-        if (!cleanFullName) {
-          return Promise.reject(new Error('Full Name is required.'));
-        }
-
-        var pwd = body.password || '';
-        var pwdValidation = (global.validateTeacherPassword || function (p) {
-          if (!p) return { valid: false, error: 'Password is required.' };
-          if (/\s/.test(p)) return { valid: false, error: 'Password must not contain any spaces.' };
-          if (p.length < 8) return { valid: false, error: 'Password must be at least 8 characters long.' };
-          if (!/[A-Z]/.test(p)) return { valid: false, error: 'Password must contain at least one uppercase letter (A–Z).' };
-          if (!/[a-z]/.test(p)) return { valid: false, error: 'Password must contain at least one lowercase letter (a–z).' };
-          if (!/[0-9]/.test(p)) return { valid: false, error: 'Password must contain at least one number (0–9).' };
-          if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(p)) return { valid: false, error: 'Password must contain at least one special character.' };
-          return { valid: true };
-        })(pwd, pwd);
-
-        if (!pwdValidation.valid) {
-          return Promise.reject(new Error(pwdValidation.error));
-        }
-
-        // Check for duplicate email in users table
-        return SB('users?email=ilike.' + encodeURIComponent(cleanEmail) + '&select=id,email,full_name&limit=1').then(function (existingByEmail) {
-          if (existingByEmail && existingByEmail.length > 0) {
-            throw new Error('An account with this email address already exists (' + cleanEmail + '). Please use a different email.');
-          }
-
-          // Secure Supabase Auth user registration
-          var authPayload = {
-            email: cleanEmail,
-            password: pwd,
-            data: {
-              full_name: cleanFullName,
-              role: body.role || 'Teacher'
-            }
-          };
-          var authSignup = global.supabaseConfigReady.then(function (config) {
-            return fetch(config.url + '/auth/v1/signup', {
-              method: 'POST',
-              headers: {
-                'apikey': config.key,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify(authPayload)
-            });
-          }).then(function (authRes) {
-            return authRes.json().catch(function () { return {}; });
-          }).catch(function () { return {}; });
-
-          return authSignup.then(function () {
-            // Hash password using SHA-256 for public.users storage so plain text is NEVER stored
-            var hashFn = global.sha256Hex || function (s) { return Promise.resolve(s); };
-            return hashFn(pwd).then(function (hashedPassword) {
-              var newUser = {
-                full_name: cleanFullName,
-                email: cleanEmail,
-                password_hash: hashedPassword,
-                role: body.role || 'Teacher',
-                is_active: true
-              };
-
-              function insertUser(payload) {
-                return SB('users', { method: 'POST', body: payload }).catch(function (dbErr) {
-                  // If the database still has a NOT NULL constraint on username, supply an automatic unique fallback
-                  if (payload.username === undefined && dbErr && (String(dbErr.message || '').indexOf('username') >= 0 || dbErr.code === '23502')) {
-                    var fallbackUser = Object.assign({}, payload, {
-                      username: cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') + '_' + Math.floor(1000 + Math.random() * 9000)
-                    });
-                    return SB('users', { method: 'POST', body: fallbackUser });
-                  }
-                  throw dbErr;
-                });
-              }
-
-              return insertUser(newUser).then(function (res) {
-                var created = res && res[0];
-                if (!created) throw new Error('Teacher account could not be created.');
-                var saveAssignments = newUser.role === 'Teacher'
-                  ? saveSupabaseAssignments(created.id, body.assignments || [])
-                  : Promise.resolve();
-                return saveAssignments.then(function () {
-                  var createdName = created.full_name || newUser.full_name;
-                  var createdUsername = created.username || newUser.username;
-                  var createdRole = String(created.role || newUser.role || 'Teacher').toLowerCase();
-                  logAction(
-                    'ACCOUNT_CREATED',
-                    'Added a new teacher account: ' + createdName +
-                      (createdUsername ? ' (' + createdUsername + ')' : '') + '.',
-                    'Success',
-                    'Account Creation and Modification'
-                  );
-                  return { ok: true, id: created.id };
-                });
-              });
-            });
-          });
+        return requestBackendApi('users', 'POST', body).then(function (data) {
+          return { ok: true, id: data && data.data && data.data.id };
         });
       }
 
       if (method === 'PUT' && userId) {
-        var upUser = {};
-        if (body.full_name !== undefined) upUser.full_name = String(body.full_name || '').trim();
-
-        var pwdPromise = Promise.resolve();
         if (body.password) {
-          var pwdVal = (global.validateTeacherPassword || function (p) {
-            if (/\s/.test(p)) return { valid: false, error: 'Password must not contain any spaces.' };
-            if (p.length < 8) return { valid: false, error: 'Password must be at least 8 characters long.' };
-            if (!/[A-Z]/.test(p)) return { valid: false, error: 'Password must contain at least one uppercase letter (A–Z).' };
-            if (!/[a-z]/.test(p)) return { valid: false, error: 'Password must contain at least one lowercase letter (a–z).' };
-            if (!/[0-9]/.test(p)) return { valid: false, error: 'Password must contain at least one number (0–9).' };
-            if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(p)) return { valid: false, error: 'Password must contain at least one special character.' };
-            return { valid: true };
-          })(body.password, body.password);
-
-          if (!pwdVal.valid) {
-            return Promise.reject(new Error(pwdVal.error));
-          }
-
-          var hashFn = global.sha256Hex || function (s) { return Promise.resolve(s); };
-          pwdPromise = hashFn(body.password).then(function (hashed) {
-            upUser.password_hash = hashed;
+          return requestBackendApi(
+            'users/' + encodeURIComponent(userId),
+            'PUT',
+            body
+          ).then(function () {
+            return { ok: true };
           });
         }
+
+        var upUser = {};
+        if (body.full_name !== undefined) upUser.full_name = String(body.full_name || '').trim();
 
         var emailPromise = Promise.resolve();
         if (body.email !== undefined) {
@@ -2665,9 +2593,9 @@
           )
           : Promise.resolve([]);
 
-        return Promise.all([emailPromise, pwdPromise, currentAccountPromise, currentAssignmentsPromise]).then(function (results) {
-          var currentAccount = results[2];
-          var currentAssignments = results[3] || [];
+        return Promise.all([emailPromise, currentAccountPromise, currentAssignmentsPromise]).then(function (results) {
+          var currentAccount = results[1];
+          var currentAssignments = results[2] || [];
           var userUpdatePromise = Object.keys(upUser).length > 0
             ? SB('users?id=eq.' + userId + '&role=eq.Teacher', { method: 'PATCH', body: upUser })
             : SB('users?id=eq.' + userId + '&role=eq.Teacher&select=id,full_name');
@@ -2772,12 +2700,12 @@
           });
         }
         if (query.action === 'reset_password') {
-          return SB('users?id=eq.' + userId + '&role=eq.Teacher&select=id,full_name&limit=1').then(function (rows) {
-            if (!rows || !rows.length) throw new Error('Teacher account not found.');
-            return SB('users?id=eq.' + userId + '&role=eq.Teacher', { method: 'PATCH', body: { password_hash: body.password } }).then(function () {
-              logAction('PASSWORD_RESET', 'Updated ' + rows[0].full_name + ' (password changed)');
-              return { ok: true };
-            });
+          return requestBackendApi(
+            'users/' + encodeURIComponent(userId),
+            'PATCH',
+            { password: body.password }
+          ).then(function () {
+            return { ok: true };
           });
         }
       }

@@ -61,6 +61,36 @@
     else if (!token) refreshToken = null;
   };
 
+  function verifyApplicationSession(session) {
+    if (!session || typeof session.token !== 'string' || !session.token) {
+      return Promise.reject(new Error('Your session expired. Sign in again.'));
+    }
+    var isLocalStaticFrontend = typeof global.location === 'object' &&
+      (global.location.protocol === 'file:' ||
+        ((global.location.hostname === 'localhost' || global.location.hostname === '127.0.0.1') &&
+          (global.location.port === '5500' || global.location.port === '5501')));
+    var apiBase = isLocalStaticFrontend
+      ? 'http://localhost:3000'
+      : '';
+    return fetch(apiBase + '/api/auth/me', {
+      headers: {
+        'Authorization': 'Bearer ' + session.token,
+        'X-Session-Token': session.token
+      }
+    }).then(function (response) {
+      if (response.status === 401) {
+        accessToken = null;
+        refreshToken = null;
+        sessionStorage.removeItem('att_user');
+        sessionStorage.removeItem('att_mfa_pending');
+        global.location.href = 'login.html';
+        throw new Error('Your session expired. Sign in again.');
+      }
+      if (!response.ok) throw new Error('Unable to verify your sign-in session.');
+      return response;
+    });
+  }
+
   function refreshSupabaseSession() {
     if (refreshInFlight) return refreshInFlight;
     var session = loadStoredSession();
@@ -69,14 +99,16 @@
       return Promise.reject(new Error('Your session expired. Sign in again.'));
     }
 
-    refreshInFlight = fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': 'Bearer ' + SUPABASE_KEY,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ refresh_token: currentRefreshToken })
+    refreshInFlight = verifyApplicationSession(session).then(function () {
+      return fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Authorization': 'Bearer ' + SUPABASE_KEY,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ refresh_token: currentRefreshToken })
+      });
     }).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (data) {
         if (!response.ok || !data.access_token || !data.refresh_token) {

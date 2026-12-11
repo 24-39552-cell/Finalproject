@@ -152,7 +152,8 @@
     }).then(function (data) {
       resetToken = null;
       var successMessage = document.getElementById('successMessage');
-      if (successMessage && data.notification_sent === false) {
+      if (successMessage &&
+          (data.notification_sent === false || data.auth_password_synced === false)) {
         successMessage.textContent = data.message;
       }
       switchView(successView);

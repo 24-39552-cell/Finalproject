@@ -157,6 +157,9 @@ function extractToken(req) {
 function getJwtIssuedAtMs(token) {
   try {
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    if (Number.isFinite(Number(payload.auth_time))) {
+      return Number(payload.auth_time) * 1000;
+    }
     return Number.isFinite(Number(payload.iat)) ? Number(payload.iat) * 1000 : NaN;
   } catch (_error) {
     return NaN;

@@ -4,6 +4,8 @@
  */
 const bcrypt = require('bcryptjs');
 const { supabase } = require('../backend/config/supabase');
+const authStateService = require('../backend/services/authStateService');
+const passwordHistoryService = require('../backend/services/passwordHistoryService');
 const supabaseService = require('../backend/services/supabaseService');
 const { toTitleCase } = require('../backend/utils/text');
 const {
@@ -32,6 +34,11 @@ function formatAccountUpdateDetails(accountName, changedFields) {
     return `Updated ${name} (password changed)`;
   }
   return `Updated ${name} (${fields.join(', ')})`;
+}
+
+function getSafeErrorCode(error) {
+  const code = String(error && error.code || '').toUpperCase();
+  return /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'unknown';
 }
 
 async function validateUniqueTeacherAssignments(desiredAssignments, excludeUserId = null) {
@@ -241,6 +248,9 @@ const userController = {
       if (!email || !full_name) {
         return res.status(400).json({ error: 'Email and full name are required.' });
       }
+      if (typeof password !== 'string' || password.length < 8) {
+        return res.status(400).json({ error: 'A password of at least 8 characters is required.' });
+      }
 
       const emailValidation = validateEmailFormat(email);
       if (!emailValidation.valid) {
@@ -260,7 +270,7 @@ const userController = {
         .limit(1);
 
       if (checkError) {
-        console.warn('[User Check Warning]', checkError.message);
+        console.warn('[User Check Warning]', { code: getSafeErrorCode(checkError) });
       } else if (existingUser && existingUser.length > 0) {
         return res.status(409).json({
           error: `An account with this email address already exists (${cleanEmail}). Please use a different email.`
@@ -268,7 +278,7 @@ const userController = {
       }
 
       const assignedRole = role === 'Administrator' ? 'Administrator' : 'Teacher';
-      const tempPass = password || 'Teacher#1234';
+      const tempPass = password;
       const hashedPassword = bcrypt.hashSync(tempPass, 10);
 
       // Validate teacher subject assignments before creating the user
@@ -306,13 +316,13 @@ const userController = {
           },
         });
         if (authErr && !/already.*registered|already.*exists/i.test(authErr.message || '')) {
-          console.warn('[User Auth Warning]', authErr.message);
+          console.warn('[User Auth Warning]', { code: getSafeErrorCode(authErr) });
         }
         if (authData && authData.user) {
           authUserId = authData.user.id;
         }
       } catch (authErr) {
-        console.warn('[User Auth Warning]', authErr.message);
+        console.warn('[User Auth Warning]', { code: getSafeErrorCode(authErr) });
       }
 
       // 2. Insert into users table
@@ -321,6 +331,7 @@ const userController = {
         full_name: cleanFullName,
         role: assignedRole,
         password_hash: hashedPassword,
+        password_changed_at: new Date().toISOString(),
         is_active: true,
       };
       if (cleanUsername) {
@@ -397,6 +408,23 @@ const userController = {
         }
       }
 
+      let authPasswordSynced = authUserId ? true : null;
+      if (!authUserId) {
+        try {
+          const syncResult = await authStateService.updateSupabaseAuthPasswordByEmail(
+            cleanEmail,
+            tempPass
+          );
+          if (syncResult.found) authPasswordSynced = true;
+        } catch (syncError) {
+          authPasswordSynced = false;
+          console.error('[Auth] Supabase password synchronization failed.', {
+            user_id: String(newUser.id),
+            code: getSafeErrorCode(syncError),
+          });
+        }
+      }
+
       await supabaseService.createLog({
         user_id: req.user ? req.user.id : null,
         user_name: req.user ? req.user.full_name : 'Admin',
@@ -408,7 +436,14 @@ const userController = {
       });
 
       const { password_hash, ...sanitized } = newUser;
-      return res.status(201).json({ ok: true, data: sanitized });
+      return res.status(201).json({
+        ok: true,
+        data: sanitized,
+        auth_password_synced: authPasswordSynced,
+        ...(authPasswordSynced === false
+          ? { warning: 'The application password was saved, but the sign-in provider could not be updated.' }
+          : {}),
+      });
     } catch (err) {
       next(mapScheduleDatabaseError(err));
     }
@@ -421,10 +456,35 @@ const userController = {
 
       const { data: previousUser, error: previousUserError } = await supabase
         .from('users')
-        .select('id, full_name, email, role, is_active')
+        .select('id, full_name, email, role, is_active, password_hash')
         .eq('id', id)
         .single();
       if (previousUserError) throw previousUserError;
+
+      if (password !== undefined && password !== null && typeof password !== 'string') {
+        return res.status(400).json({ error: 'Password must be a string.' });
+      }
+      let preparedPasswordChange = null;
+      let newPasswordHash = null;
+      if (typeof password === 'string' && password.length) {
+        if (password.length < 8) {
+          return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+        }
+        if (await passwordHistoryService.isPasswordReused(
+          password,
+          id,
+          previousUser.password_hash
+        )) {
+          return res.status(400).json({
+            code: 'PASSWORD_REUSE',
+            error: "You can't reuse your current password or any of your last 5 passwords.",
+          });
+        }
+        preparedPasswordChange = await passwordHistoryService.preparePreviousPasswordHash(
+          previousUser.password_hash
+        );
+        newPasswordHash = await bcrypt.hash(password, 10);
+      }
 
       let desiredAssignments = null;
       if (Array.isArray(req.body.assignments) && previousUser.role === 'Teacher') {
@@ -473,17 +533,56 @@ const userController = {
         ...(full_name && { full_name: toTitleCase(full_name) }),
         ...(cleanEmail && { email: cleanEmail }),
         ...(is_active !== undefined && { is_active: Boolean(is_active) }),
-        ...(password && { password_hash: bcrypt.hashSync(password, 10) }),
       };
 
-      const { data, error } = await supabase
-        .from('users')
-        .update(updateFields)
-        .eq('id', id)
-        .select()
-        .single();
+      let data = previousUser;
+      let authPasswordSynced = null;
+      if (newPasswordHash) {
+        const passwordChange = await authStateService.changeUserPassword(
+          id,
+          newPasswordHash,
+          preparedPasswordChange.expectedHash,
+          preparedPasswordChange.legacyHistoryHash
+        );
+        if (!passwordChange || passwordChange.status === 'conflict') {
+          return res.status(409).json({
+            error: 'The account password changed while this update was being processed. Reload and try again.',
+          });
+        }
+        if (passwordChange.status !== 'changed') {
+          return res.status(404).json({ error: 'User account not found.' });
+        }
+        data.password_hash = newPasswordHash;
+        data.password_changed_at = new Date().toISOString();
 
-      if (error) throw error;
+        try {
+          const syncResult = await authStateService.updateSupabaseAuthPasswordByEmail(
+            previousUser.email,
+            password
+          );
+          if (syncResult.found) authPasswordSynced = true;
+        } catch (syncError) {
+          authPasswordSynced = false;
+          console.error('[Auth] Supabase password synchronization failed.', {
+            user_id: String(id),
+            code: getSafeErrorCode(syncError),
+          });
+        }
+      }
+
+      if (Object.keys(updateFields).length) {
+        const { data: updatedUser, error } = await supabase
+          .from('users')
+          .update(updateFields)
+          .eq('id', id)
+          .select()
+          .single();
+        if (error) throw error;
+        data = updatedUser;
+      } else if (newPasswordHash) {
+        data.password_hash = newPasswordHash;
+        data.password_changed_at = new Date().toISOString();
+      }
 
       const changedFields = [];
       if (previousUser.full_name !== data.full_name) changedFields.push('name');
@@ -604,7 +703,14 @@ const userController = {
       });
 
       const { password_hash, ...sanitized } = data;
-      return res.json({ ok: true, data: sanitized });
+      return res.json({
+        ok: true,
+        data: sanitized,
+        ...(newPasswordHash ? { auth_password_synced: authPasswordSynced } : {}),
+        ...(authPasswordSynced === false
+          ? { warning: 'The application password changed, but the sign-in provider could not be updated.' }
+          : {}),
+      });
     } catch (err) {
       next(mapScheduleDatabaseError(err));
     }

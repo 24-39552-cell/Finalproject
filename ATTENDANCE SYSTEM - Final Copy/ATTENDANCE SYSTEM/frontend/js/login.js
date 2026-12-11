@@ -59,7 +59,7 @@
     }
   }
 
-  function startLockout(seconds) {
+  function startLockout(seconds, inlineMessage) {
     if (lockoutInterval) clearInterval(lockoutInterval);
     var remaining = Math.max(1, Math.round(seconds || DEFAULT_LOCKOUT_SECONDS));
     var unlockTime = Date.now() + (remaining * 1000);
@@ -74,7 +74,7 @@
     btn.disabled = true;
 
     // Show inline alert message
-    fail("Account temporarily locked due to 5 failed attempts. Please wait.", user);
+    fail(inlineMessage || "Account temporarily locked due to 5 failed attempts. Please wait.", user);
 
     // Show modal dialog popup
     if (lockoutDlg && typeof lockoutDlg.showModal === "function") {
@@ -91,7 +91,8 @@
         label.textContent = "Locked (" + remaining + "s)";
       }
       if (errText) {
-        errText.textContent = "Account temporarily locked (" + remaining + "s remaining). Please wait.";
+        errText.textContent = inlineMessage ||
+          ("Account temporarily locked (" + remaining + "s remaining). Please wait.");
       }
     }
 
@@ -386,6 +387,7 @@
           }
           return {
             ok: false,
+            code: data && data.code,
             roleMismatch: Boolean(data && data.roleMismatch),
             attempts: data && data.attempts,
             remainingAttempts: data && data.remainingAttempts,
@@ -446,8 +448,15 @@
         setFailedAttempts(attempts);
 
         if (attempts >= MAX_ATTEMPTS) {
-          startLockout(DEFAULT_LOCKOUT_SECONDS);
+          startLockout(
+            DEFAULT_LOCKOUT_SECONDS,
+            r.code === "PASSWORD_ALREADY_CHANGED" ? r.error : undefined
+          );
           return;
+        }
+
+        if (r.code === "PASSWORD_ALREADY_CHANGED") {
+          return fail(r.error, user);
         }
 
         var remaining = (r.remainingAttempts != null) ? r.remainingAttempts : (MAX_ATTEMPTS - attempts);
