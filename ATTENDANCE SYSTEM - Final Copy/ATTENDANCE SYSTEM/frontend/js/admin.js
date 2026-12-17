@@ -172,7 +172,7 @@
   /* ---- Auth Guard & Session ---- */
   var ME = null;
   try {
-    ME = JSON.parse(sessionStorage.getItem('att_user'));
+    ME = JSON.parse(localStorage.getItem('att_user'));
   } catch (err) { }
 
   var normalizeRole = function (role) {
@@ -586,6 +586,7 @@
         }
         logoutPromise.finally(function () {
           window.setSupabaseAccessToken(null);
+          localStorage.removeItem('att_user');
           sessionStorage.clear();
           window.location.href = 'login.html';
         });
@@ -606,6 +607,7 @@
       }
       return fetch('api/' + path, opts).then(function (res) {
         if (res.status === 401) {
+          localStorage.removeItem('att_user');
           sessionStorage.clear();
           window.location.href = 'login.html';
           throw new Error('Unauthorized');
@@ -6173,6 +6175,7 @@
       });
 
   }).catch(function () {
+    localStorage.removeItem('att_user');
     sessionStorage.removeItem('att_user');
     window.location.href = 'login.html';
   });

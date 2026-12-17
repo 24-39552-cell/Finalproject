@@ -42,11 +42,68 @@
 
   function loadStoredSession() {
     try {
-      return JSON.parse(sessionStorage.getItem('att_user') || 'null');
+      return JSON.parse(localStorage.getItem('att_user') || 'null');
     } catch (e) {
       return null;
     }
   }
+
+  global.addEventListener('storage', function (event) {
+    if (event.key !== 'att_user') return;
+
+    if (!event.newValue) {
+      accessToken = null;
+      refreshToken = null;
+      sessionStorage.removeItem('att_user');
+      sessionStorage.removeItem('att_mfa_pending');
+      if (!/\/login(?:\.html)?$/.test(global.location.pathname)) {
+        global.location.replace('login.html');
+      }
+      return;
+    }
+
+    try {
+      var session = JSON.parse(event.newValue);
+      var previousSession = event.oldValue ? JSON.parse(event.oldValue) : null;
+      var candidate = session && (session.auth_access_token || session.token);
+      accessToken = isJwt(candidate) ? candidate : null;
+      refreshToken = session && session.auth_refresh_token || null;
+
+      if (!session || !session.ok) return;
+
+      var isLoginPage = /\/login(?:\.html)?$/.test(global.location.pathname);
+      if (isLoginPage && new URLSearchParams(global.location.search).get('action') !== 'forgot') {
+        if (session.role === 'Administrator') {
+          global.location.replace('admin.html');
+        } else if (session.role === 'Teacher') {
+          global.location.replace('teacher.html');
+        }
+        return;
+      }
+
+      var pageRole = /\/admin(?:\.html)?$/.test(global.location.pathname)
+        ? 'Administrator'
+        : /\/teacher(?:\.html)?$/.test(global.location.pathname)
+          ? 'Teacher'
+          : null;
+      if (pageRole && (session.role !== pageRole ||
+          (previousSession &&
+            (previousSession.user_id !== session.user_id ||
+             previousSession.email !== session.email ||
+             previousSession.role !== session.role)))) {
+        if (session.role === 'Administrator') {
+          global.location.replace('admin.html');
+        } else if (session.role === 'Teacher') {
+          global.location.replace('teacher.html');
+        } else {
+          global.location.replace('login.html');
+        }
+      }
+    } catch (e) {
+      accessToken = null;
+      refreshToken = null;
+    }
+  });
 
   var storedSession = loadStoredSession();
   if (storedSession) {
@@ -81,7 +138,7 @@
       if (response.status === 401) {
         accessToken = null;
         refreshToken = null;
-        sessionStorage.removeItem('att_user');
+        localStorage.removeItem('att_user');
         sessionStorage.removeItem('att_mfa_pending');
         global.location.href = 'login.html';
         throw new Error('Your session expired. Sign in again.');
@@ -121,7 +178,7 @@
           session.auth_refresh_token = data.refresh_token;
           session.token = data.access_token;
           session.auth_expires_at = Date.now() + (Number(data.expires_in) || 3600) * 1000;
-          sessionStorage.setItem('att_user', JSON.stringify(session));
+          localStorage.setItem('att_user', JSON.stringify(session));
         }
         return data.access_token;
       });

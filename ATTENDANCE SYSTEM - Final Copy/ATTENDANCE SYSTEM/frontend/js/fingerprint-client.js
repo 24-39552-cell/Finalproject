@@ -5,7 +5,7 @@
     options = options || {};
     var session = {};
     try {
-      session = JSON.parse(sessionStorage.getItem('att_user') || '{}');
+      session = JSON.parse(localStorage.getItem('att_user') || '{}');
     } catch (e) {
       session = {};
     }
@@ -58,7 +58,7 @@
       return window.supabaseAuthFetch('/auth/v1/user').then(function () {
         var refreshed = {};
         try {
-          refreshed = JSON.parse(sessionStorage.getItem('att_user') || '{}');
+          refreshed = JSON.parse(localStorage.getItem('att_user') || '{}');
         } catch (e) {}
         var retryHeaders = Object.assign({}, headers);
         var refreshedToken = refreshed.auth_access_token || refreshed.token;

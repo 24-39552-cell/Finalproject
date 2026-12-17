@@ -365,7 +365,7 @@
                 subject_name: data.subject_name || null,
                 assignment_id: data.assignment_id || null
               };
-              sessionStorage.setItem("att_user", JSON.stringify(session));
+              localStorage.setItem("att_user", JSON.stringify(session));
               return session;
             }
             return { ok: false, error: "The server returned an invalid sign-in response." };
@@ -491,7 +491,6 @@
         } else if (r.role === "Teacher") {
           window.location.href = "teacher.html";
         } else {
-          sessionStorage.removeItem("att_user");
           fail("The server returned an invalid account role.");
         }
       }, 400);

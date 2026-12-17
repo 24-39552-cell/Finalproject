@@ -1,4 +1,4 @@
-/**
+ /**
  * server/config/supabase.js
  * Supabase client initialization for server-side operations in Node.js.
  */

@@ -270,7 +270,7 @@
             assignment_id: data.assignment_id || null
           };
 
-          sessionStorage.setItem('att_user', JSON.stringify(session));
+          localStorage.setItem('att_user', JSON.stringify(session));
           sessionStorage.removeItem('att_mfa_pending');
 
           if (submitLabel) submitLabel.textContent = 'Verified! Redirecting…';

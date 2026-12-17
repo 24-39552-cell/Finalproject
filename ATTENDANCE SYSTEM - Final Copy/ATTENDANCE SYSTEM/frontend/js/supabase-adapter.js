@@ -199,7 +199,7 @@
     if (!userId) {
       if (Array.isArray(fallbackAssignments)) return Promise.resolve(fallbackAssignments);
       var user = null;
-      try { user = JSON.parse(sessionStorage.getItem('att_user')); } catch (e) {}
+      try { user = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
       if (user && user.user_id) userId = user.user_id;
       else return Promise.resolve(fallbackAssignments || []);
     }
@@ -230,10 +230,10 @@
       });
       if (assignments.length) {
         try {
-          var u = JSON.parse(sessionStorage.getItem('att_user') || '{}');
+          var u = JSON.parse(localStorage.getItem('att_user') || '{}');
           if (u && u.role === 'Teacher') {
             u.assignments = assignments;
-            sessionStorage.setItem('att_user', JSON.stringify(u));
+            localStorage.setItem('att_user', JSON.stringify(u));
           }
         } catch (e) {}
       }
@@ -458,7 +458,7 @@
   var lastLoggedAction = { key: '', time: 0 };
   function logAction(action, details, result, explicitCat) {
     var user = null;
-    try { user = JSON.parse(sessionStorage.getItem('att_user')); } catch (e) {}
+    try { user = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
     var userLabel = user ? (user.full_name || user.username) : 'System Administrator';
     var userId = user ? (user.user_id || user.id) : null;
     var userRole = user ? (user.role || 'Administrator') : 'Administrator';
@@ -493,7 +493,7 @@
 
   global.logAttendanceReportActivity = function (action) {
     var user = null;
-    try { user = JSON.parse(sessionStorage.getItem('att_user')); } catch (e) {}
+    try { user = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
     var token = user && (user.auth_access_token || user.token);
     var headers = { 'Content-Type': 'application/json' };
     if (token) {
@@ -750,7 +750,7 @@
     }
 
     var currentUser = null;
-    try { currentUser = JSON.parse(sessionStorage.getItem('att_user')); } catch (e) {}
+    try { currentUser = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
 
     var sessionAccessToken = currentUser && (currentUser.auth_access_token || currentUser.token);
     var hasExpressSession = Boolean(
@@ -800,6 +800,7 @@
         return response.json().catch(function () { return {}; }).then(function (data) {
           if (!response.ok) {
             if (response.status === 401) {
+              localStorage.removeItem('att_user');
               sessionStorage.clear();
               global.location.href = 'login.html';
             }
@@ -1040,6 +1041,7 @@
               ? (data.error || data.message)
               : '';
             if (response.status === 401) {
+              localStorage.removeItem('att_user');
               sessionStorage.clear();
               global.location.href = 'login.html';
             }
@@ -1094,13 +1096,14 @@
               currentUser.section_name = primary.section_name || null;
               currentUser.subject_name = primary.subject_name || '';
               currentUser.assignment_id = primary.id || null;
-              sessionStorage.setItem('att_user', JSON.stringify(currentUser));
+              localStorage.setItem('att_user', JSON.stringify(currentUser));
               return currentUser;
             });
         }
         return Promise.resolve(currentUser);
       }
       if (query.action === 'logout') {
+        localStorage.removeItem('att_user');
         sessionStorage.clear();
         return Promise.resolve({ ok: true });
       }

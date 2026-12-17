@@ -92,7 +92,7 @@
   /* ---- Auth Guard & Session ---- */
   var AUTH = null;
   try {
-    AUTH = JSON.parse(sessionStorage.getItem('att_user'));
+    AUTH = JSON.parse(localStorage.getItem('att_user'));
   } catch (err) { }
 
   if (!AUTH || AUTH.role !== 'Teacher') {
@@ -480,6 +480,7 @@
         }).catch(function () { });
       }
       logoutPromise.finally(function () {
+        localStorage.removeItem('att_user');
         sessionStorage.clear();
         window.location.href = 'login.html';
       });
@@ -500,6 +501,7 @@
     }
     return fetch('api/' + path, opts).then(function (res) {
       if (res.status === 401) {
+        localStorage.removeItem('att_user');
         sessionStorage.clear();
         window.location.href = 'login.html';
         throw new Error('Unauthorized');
@@ -818,7 +820,7 @@
         AUTH.section_name = res.section_name;
         AUTH.subject_name = res.subject_name || '';
         AUTH.section_id = res.section_id;
-        sessionStorage.setItem('att_user', JSON.stringify(AUTH));
+        localStorage.setItem('att_user', JSON.stringify(AUTH));
         if (clEl) {
           clEl.textContent = AUTH.assignments.map(function (assignment) {
             return assignment.section_name + (assignment.subject_name ? ' · ' + assignment.subject_name : '');
@@ -999,7 +1001,7 @@
       if (Array.isArray(d.assignments)) {
         SCHEDULES = assignments;
         AUTH.assignments = assignments;
-        try { sessionStorage.setItem('att_user', JSON.stringify(AUTH)); } catch (e) { }
+        try { localStorage.setItem('att_user', JSON.stringify(AUTH)); } catch (e) { }
       }
       var bioTotal = d.unique_students || act;
       var n = Math.max(bioTotal, 1);
@@ -3853,7 +3855,7 @@
         SCHEDULES = rows || [];
         if (SCHEDULES.length) {
           AUTH.assignments = SCHEDULES;
-          try { sessionStorage.setItem('att_user', JSON.stringify(AUTH)); } catch (e) { }
+          try { localStorage.setItem('att_user', JSON.stringify(AUTH)); } catch (e) { }
         }
         renderScheduleForm();
       })
@@ -4354,7 +4356,7 @@
   function getCameraAuthToken() {
     var session = AUTH;
     try {
-      session = JSON.parse(sessionStorage.getItem('att_user') || 'null') || AUTH;
+      session = JSON.parse(localStorage.getItem('att_user') || 'null') || AUTH;
     } catch (_err) { }
     return (session && (session.token || session.auth_access_token)) || '';
   }
