@@ -53,6 +53,15 @@ const scanLimiter = rateLimit({
   message: { error: 'Scan rate limit exceeded. Please wait a moment.' },
 });
 
+const activityLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Session activity limit exceeded. Please try again shortly.' },
+});
+
 // Apply token authentication across all API routes to extract identity
 router.use(authenticateToken);
 
@@ -72,6 +81,7 @@ router.get(['/auth/me', '/auth.php'], requireAuth, (req, res, next) => {
   return authController.me(req, res, next);
 });
 router.post('/auth/logout', requireAuth, authController.logout);
+router.post('/auth/activity', requireAuth, activityLimiter, authController.activity);
 
 router.post('/auth/verify-otp', authLimiter, authController.verifyOtp);
 router.post('/auth/resend-otp', authLimiter, authController.resendOtp);

@@ -620,7 +620,7 @@ const archiveController = {
           return res.status(404).json({ error: 'Archived student not found.' });
         }
 
-        await supabaseService.permanentlyDeleteStudent(rawId);
+        await supabaseService.permanentlyDeleteStudent(rawId, archivedStu);
 
         await supabaseService.createLog({
           user_id: req.user ? req.user.id : null,

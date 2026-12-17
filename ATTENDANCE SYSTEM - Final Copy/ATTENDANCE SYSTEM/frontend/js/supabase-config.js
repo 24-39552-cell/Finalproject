@@ -136,12 +136,18 @@
       }
     }).then(function (response) {
       if (response.status === 401) {
-        accessToken = null;
-        refreshToken = null;
-        localStorage.removeItem('att_user');
-        sessionStorage.removeItem('att_mfa_pending');
-        global.location.href = 'login.html';
-        throw new Error('Your session expired. Sign in again.');
+        return response.clone().json().catch(function () { return {}; }).then(function (data) {
+          if (data.code === 'SESSION_TIMEOUT' && global.attendanceSessionTimeout) {
+            global.attendanceSessionTimeout.handleServerTimeout();
+          } else {
+            accessToken = null;
+            refreshToken = null;
+            localStorage.removeItem('att_user');
+            sessionStorage.removeItem('att_mfa_pending');
+            global.location.href = 'login.html';
+          }
+          throw new Error(data.error || 'Your session expired. Sign in again.');
+        });
       }
       if (!response.ok) throw new Error('Unable to verify your sign-in session.');
       return response;

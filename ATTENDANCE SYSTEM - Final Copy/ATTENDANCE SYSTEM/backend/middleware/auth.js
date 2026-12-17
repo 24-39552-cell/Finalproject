@@ -40,10 +40,12 @@ async function revokeSessionToken(token) {
  * Creates a cryptographically signed HMAC-SHA256 session token.
  */
 function signSessionToken(payload, expiresInMs = 24 * 60 * 60 * 1000) {
+  const issuedAt = Date.now();
   const tokenData = {
     ...payload,
-    exp: Date.now() + expiresInMs,
-    iat: Date.now(),
+    session_id: payload.session_id || crypto.randomBytes(24).toString('hex'),
+    exp: issuedAt + expiresInMs,
+    iat: issuedAt,
   };
   const encodedData = Buffer.from(JSON.stringify(tokenData)).toString('base64url');
   const signature = crypto.createHmac('sha256', JWT_SECRET).update(encodedData).digest('base64url');
@@ -72,11 +74,22 @@ function verifySessionToken(token) {
     if (payload.purpose === 'camera_stream') {
       return null; // Stream capability tokens cannot be used as general session tokens
     }
-    if (payload.exp && Date.now() > payload.exp) {
+    if (payload.exp && Date.now() >= payload.exp) {
       return null; // Expired token
     }
     return payload;
   } catch (err) {
+    return null;
+  }
+}
+
+function getSupabaseSessionId(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    return typeof payload.session_id === 'string' && payload.session_id
+      ? payload.session_id
+      : null;
+  } catch (_err) {
     return null;
   }
 }
@@ -171,6 +184,7 @@ function getJwtIssuedAtMs(token) {
  * Handles HMAC signed tokens, Supabase JWT tokens, and legacy tokens.
  */
 async function authenticateToken(req, res, next) {
+  req.authFailureCode = null;
   const token = extractToken(req);
 
   if (!token) {
@@ -196,11 +210,21 @@ async function authenticateToken(req, res, next) {
         req.user = null;
         return next();
       }
+      if (!localPayload.session_id) {
+        req.user = null;
+        req.authFailureCode = 'SESSION_REAUTH_REQUIRED';
+        return next();
+      }
       if (await authStateService.isUserSessionRevoked(
         localPayload.user_id || localPayload.id,
         localPayload.iat
       )) {
         req.user = null;
+        return next();
+      }
+      if (!await authStateService.isSessionActivityActive(localPayload.session_id)) {
+        req.user = null;
+        req.authFailureCode = 'SESSION_TIMEOUT';
         return next();
       }
       req.user = {
@@ -211,6 +235,8 @@ async function authenticateToken(req, res, next) {
         role,
         mfa: localPayload.mfa === true,
         assignments: localPayload.assignments || [],
+        session_id: localPayload.session_id,
+        linked_session_id: localPayload.linked_session_id || null,
         token,
       };
       return next();
@@ -241,6 +267,17 @@ async function authenticateToken(req, res, next) {
           req.user = null;
           return next();
         }
+        const sessionId = getSupabaseSessionId(token);
+        if (!sessionId) {
+          req.user = null;
+          req.authFailureCode = 'SESSION_REAUTH_REQUIRED';
+          return next();
+        }
+        if (!await authStateService.isSessionActivityActive(sessionId)) {
+          req.user = null;
+          req.authFailureCode = 'SESSION_TIMEOUT';
+          return next();
+        }
         const role = normalizeRole(userProfile.role);
         if (!role || role === 'Administrator') {
           req.user = null;
@@ -253,6 +290,8 @@ async function authenticateToken(req, res, next) {
           email: data.user.email,
           ...userProfile,
           role,
+          session_id: sessionId,
+          linked_session_id: sessionId,
           token,
         };
         return next();
@@ -264,8 +303,31 @@ async function authenticateToken(req, res, next) {
   } catch (err) {
     console.warn('[Auth Middleware] Verification warning:', err.message);
     req.user = null;
+    req.authFailureCode = 'AUTH_SERVICE_UNAVAILABLE';
     return next();
   }
+}
+
+function rejectUnauthorized(req, res, message) {
+  if (req.authFailureCode === 'SESSION_TIMEOUT') {
+    return res.status(401).json({
+      code: 'SESSION_TIMEOUT',
+      error: 'Your session expired due to inactivity.',
+    });
+  }
+  if (req.authFailureCode === 'SESSION_REAUTH_REQUIRED') {
+    return res.status(401).json({
+      code: 'SESSION_REAUTH_REQUIRED',
+      error: 'Please sign in again to continue.',
+    });
+  }
+  if (req.authFailureCode === 'AUTH_SERVICE_UNAVAILABLE') {
+    return res.status(503).json({
+      code: 'AUTH_SERVICE_UNAVAILABLE',
+      error: 'Authentication could not be verified. Please try again.',
+    });
+  }
+  return res.status(401).json({ error: message });
 }
 
 /**
@@ -273,7 +335,7 @@ async function authenticateToken(req, res, next) {
  */
 function requireAuth(req, res, next) {
   if (!req.user) {
-    return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    return rejectUnauthorized(req, res, 'Unauthorized: Authentication required.');
   }
   next();
 }
@@ -283,7 +345,7 @@ function requireAuth(req, res, next) {
  */
 function requireAdmin(req, res, next) {
   if (!req.user) {
-    return res.status(401).json({ error: 'Unauthorized.' });
+    return rejectUnauthorized(req, res, 'Unauthorized.');
   }
   if (req.user.role !== 'Administrator') {
     return res.status(403).json({ error: 'Forbidden.' });
@@ -299,7 +361,7 @@ function requireAdmin(req, res, next) {
  */
 function requireTeacher(req, res, next) {
   if (!req.user) {
-    return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    return rejectUnauthorized(req, res, 'Unauthorized: Authentication required.');
   }
   if (req.user.role !== 'Teacher' && req.user.role !== 'Administrator') {
     return res.status(403).json({ error: 'Forbidden: Teacher privileges required.' });
@@ -309,7 +371,7 @@ function requireTeacher(req, res, next) {
 
 function requireTeacherOnly(req, res, next) {
   if (!req.user) {
-    return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    return rejectUnauthorized(req, res, 'Unauthorized: Authentication required.');
   }
   if (req.user.role !== 'Teacher') {
     return res.status(403).json({ error: 'Forbidden: Teacher privileges required.' });
@@ -329,4 +391,5 @@ module.exports = {
   requireTeacher,
   requireTeacherOnly,
   revokeSessionToken,
+  getSupabaseSessionId,
 };

@@ -4,6 +4,7 @@
     pass = document.getElementById("pass"),
     err = document.getElementById("error"),
     errText = document.getElementById("error-text"),
+    errTitle = document.getElementById("error-title"),
     btn = document.getElementById("submit"),
     label = document.getElementById("label"),
     tog = document.getElementById("toggle"),
@@ -171,6 +172,18 @@
     }
   } catch (e) {}
 
+  try {
+    var timeoutNotice = JSON.parse(localStorage.getItem("att_timeout_notice") || "null");
+    if (timeoutNotice && timeoutNotice.reason === "inactivity") {
+      if (errTitle) {
+        errTitle.textContent = "Session Expired";
+        errTitle.hidden = false;
+      }
+      errText.textContent = "Your session has expired due to prolonged inactivity. For your security, you have been automatically logged out. Please log in again to continue.";
+      err.classList.add("show");
+    }
+  } catch (e) {}
+
   if (forgotPasswordToggle && forgotPasswordDialog && forgotPasswordForm) {
     var previousBodyOverflow = "";
     var pageContainer = document.querySelector(".page-container");
@@ -291,6 +304,10 @@
   }
 
   function fail(msg, field) {
+    if (errTitle) {
+      errTitle.textContent = "";
+      errTitle.hidden = true;
+    }
     errText.textContent = msg;
     err.classList.add("show");
     user.removeAttribute("aria-invalid");
@@ -359,6 +376,7 @@
                 token: data.token,
                 auth_access_token: data.auth_access_token || null,
                 auth_refresh_token: data.auth_refresh_token || null,
+                session_activity_at: Date.now(),
                 assignments: data.assignments || [],
                 section_name: data.section_name || null,
                 section_id: data.section_id || null,
@@ -366,6 +384,7 @@
                 assignment_id: data.assignment_id || null
               };
               localStorage.setItem("att_user", JSON.stringify(session));
+              localStorage.removeItem("att_timeout_notice");
               return session;
             }
             return { ok: false, error: "The server returned an invalid sign-in response." };

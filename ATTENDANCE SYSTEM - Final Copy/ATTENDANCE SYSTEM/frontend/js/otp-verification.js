@@ -263,6 +263,7 @@
             token: data.token,
             auth_access_token: data.auth_access_token || data.token,
             auth_refresh_token: data.auth_refresh_token || null,
+            session_activity_at: Date.now(),
             assignments: data.assignments || [],
             section_name: data.section_name || null,
             section_id: data.section_id || null,
@@ -271,6 +272,7 @@
           };
 
           localStorage.setItem('att_user', JSON.stringify(session));
+          localStorage.removeItem('att_timeout_notice');
           sessionStorage.removeItem('att_mfa_pending');
 
           if (submitLabel) submitLabel.textContent = 'Verified! Redirecting…';

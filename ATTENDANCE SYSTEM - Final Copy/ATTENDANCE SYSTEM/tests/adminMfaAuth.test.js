@@ -13,6 +13,9 @@ const state = {
   mfaTicket: 'opaque-test-ticket',
   databaseLookups: 0,
   authClientCalls: 0,
+  activeSessionIds: [],
+  sessionActivityActive: true,
+  verificationOverrides: null,
   passwordHistory: {
     '10': [{
       password_hash: bcrypt.hashSync('old-teacher-password', 4),
@@ -67,6 +70,7 @@ stubModule('../backend/config/supabase', {
 });
 
 stubModule('../backend/services/authStateService', {
+  SESSION_IDLE_TIMEOUT_MS: 7 * 60 * 1000,
   async consumeRateLimit() {
     return { allowed: true, attempts: 1, retry_after: 0 };
   },
@@ -80,6 +84,13 @@ stubModule('../backend/services/authStateService', {
   async isSessionTokenRevoked() {
     return false;
   },
+  async recordSessionActivity(sessionId) {
+    state.activeSessionIds.push(sessionId);
+  },
+  async isSessionActivityActive() {
+    return state.sessionActivityActive;
+  },
+  async expireSessionActivity() {},
   async isUserSessionRevoked() {
     return false;
   },
@@ -158,6 +169,7 @@ stubModule('../backend/services/mfaService', {
       email: state.profile.email,
       auth_access_token: 'must-not-be-returned-for-admin',
       auth_refresh_token: 'must-not-be-returned-for-admin',
+      ...(state.verificationOverrides || {}),
     };
   },
 });
@@ -317,6 +329,9 @@ test('OTP verification issues an MFA-verified admin token and admin auth rejects
   const payload = auth.verifySessionToken(verification.body.token);
   assert.equal(payload.role, 'Administrator');
   assert.equal(payload.mfa, true);
+  assert.equal(typeof payload.session_id, 'string');
+  assert.ok(payload.exp - payload.iat > 7 * 60 * 1000);
+  assert.ok(state.activeSessionIds.includes(payload.session_id));
 
   const verifiedRequest = await authenticate(verification.body.token);
   let adminPassed = false;
@@ -332,6 +347,92 @@ test('OTP verification issues an MFA-verified admin token and admin auth rejects
   const denied = await invoke(auth.requireAdmin, unverifiedRequest);
   assert.equal(denied.statusCode, 401);
   assert.deepEqual(denied.body, { error: 'Unauthorized.' });
+});
+
+test('an expired inactivity lease rejects protected requests with a timeout reason', async () => {
+  state.sessionActivityActive = false;
+  const token = auth.signSessionToken({
+    user_id: 8,
+    role: 'Teacher',
+    session_id: 'idle-teacher-session',
+  });
+  const request = await authenticate(token);
+  const result = await invoke(auth.requireAuth, request);
+  state.sessionActivityActive = true;
+
+  assert.equal(result.statusCode, 401);
+  assert.equal(result.body.code, 'SESSION_TIMEOUT');
+});
+
+test('ordinary protected requests do not renew the inactivity lease', async () => {
+  state.activeSessionIds = [];
+  const token = auth.signSessionToken({
+    user_id: 8,
+    role: 'Teacher',
+    session_id: 'active-api-session',
+  });
+  const request = await authenticate(token);
+  const result = await invoke(auth.requireAuth, request);
+
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(state.activeSessionIds, []);
+});
+
+test('explicit session activity renews the lease without changing the user or role', async () => {
+  state.activeSessionIds = [];
+  const sessionId = 'active-teacher-session';
+  const result = await invoke(authController.activity, {
+    user: {
+      id: 8,
+      role: 'Teacher',
+      session_id: sessionId,
+    },
+  });
+
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(state.activeSessionIds, [sessionId]);
+  assert.equal(result.body.expires_in, 420);
+});
+
+test('Teacher OTP binds the app session to Supabase and renews the linked lease', async () => {
+  const previousRole = state.profile.role;
+  state.profile.role = 'Teacher';
+  state.activeSessionIds = [];
+  const supabaseSessionId = 'supabase-teacher-session';
+  const supabasePayload = Buffer.from(JSON.stringify({
+    session_id: supabaseSessionId,
+    iat: Math.floor(Date.now() / 1000),
+  })).toString('base64url');
+  state.verificationOverrides = {
+    role: 'Teacher',
+    auth_access_token: `header.${supabasePayload}.signature`,
+    auth_refresh_token: 'refresh-token',
+  };
+
+  const verification = await invoke(authController.verifyOtp, {
+    body: { mfa_ticket: state.mfaTicket, otp: '123456' },
+    ip: '127.0.0.1',
+  });
+  state.verificationOverrides = null;
+  state.profile.role = previousRole;
+
+  assert.equal(verification.statusCode, 200);
+  const appPayload = auth.verifySessionToken(verification.body.token);
+  assert.equal(appPayload.linked_session_id, supabaseSessionId);
+  assert.ok(state.activeSessionIds.includes(appPayload.session_id));
+  assert.ok(state.activeSessionIds.includes(supabaseSessionId));
+
+  const activity = await invoke(authController.activity, {
+    user: {
+      session_id: appPayload.session_id,
+      linked_session_id: appPayload.linked_session_id,
+    },
+  });
+  assert.equal(activity.statusCode, 200);
+  assert.deepEqual(state.activeSessionIds.slice(-2), [
+    appPayload.session_id,
+    supabaseSessionId,
+  ]);
 });
 
 test('Supabase admin tokens without the app MFA claim are rejected, while teacher tokens remain accepted', async () => {

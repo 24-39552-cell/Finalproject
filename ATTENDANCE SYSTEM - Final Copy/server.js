@@ -21,7 +21,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 
 const apiRoutes = require(path.join(BACKEND_DIR, 'routes', 'apiRoutes'));
-const { supabase } = require(path.join(BACKEND_DIR, 'config', 'supabase'));
+const { supabase, getPublicSupabaseConfig } = require(path.join(BACKEND_DIR, 'config', 'supabase'));
 const { notFoundHandler, errorHandler } = require(path.join(BACKEND_DIR, 'middleware', 'errorHandler'));
 
 function validateProductionEnvironment() {
@@ -188,10 +188,13 @@ app.use('/css', express.static(path.join(FRONTEND_DIR, 'css')));
 app.get('/js/supabase-config.js', (req, res, next) => {
   fs.readFile(path.join(FRONTEND_DIR, 'js', 'supabase-config.js'), 'utf8', (err, clientScript) => {
     if (err) return next(err);
-    const publicConfig = JSON.stringify({
-      url: process.env.SUPABASE_URL,
-      key: process.env.SUPABASE_KEY,
-    });
+    let publicConfig;
+    try {
+      publicConfig = JSON.stringify(getPublicSupabaseConfig());
+    } catch (configErr) {
+      return res.status(500).type('application/javascript').set('Cache-Control', 'no-store')
+        .send('console.error("[Supabase Config Error] Public Supabase configuration is unavailable.");');
+    }
     res
       .type('application/javascript')
       .set('Cache-Control', 'no-store')
@@ -247,12 +250,16 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.get('/api/public-config', apiLimiter, (req, res) => {
-  res
-    .set('Cache-Control', 'no-store')
-    .json({
-      url: process.env.SUPABASE_URL,
-      key: process.env.SUPABASE_KEY,
-    });
+  try {
+    return res
+      .set('Cache-Control', 'no-store')
+      .json(getPublicSupabaseConfig());
+  } catch (_err) {
+    return res
+      .status(500)
+      .set('Cache-Control', 'no-store')
+      .json({ error: 'Public Supabase configuration is unavailable.' });
+  }
 });
 app.use('/api', apiLimiter, apiRoutes);
 

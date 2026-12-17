@@ -10,7 +10,13 @@ const supabaseService = require('../backend/services/supabaseService');
 const authStateService = require('../backend/services/authStateService');
 const mfaService = require('../backend/services/mfaService');
 const passwordHistoryService = require('../backend/services/passwordHistoryService');
-const { signSessionToken, revokeSessionToken, extractToken } = require('../backend/middleware/auth');
+const {
+  signSessionToken,
+  revokeSessionToken,
+  extractToken,
+  getSupabaseSessionId,
+} = require('../backend/middleware/auth');
+const { SESSION_IDLE_TIMEOUT_MS } = authStateService;
 
 function normalizeRole(role) {
   const value = String(role || '').trim().toLowerCase();
@@ -595,12 +601,20 @@ const authController = {
         role: verification.role,
         full_name: verification.full_name,
         email: verification.email,
+        session_id: crypto.randomBytes(24).toString('hex'),
       };
+      const supabaseSessionId = getSupabaseSessionId(verification.auth_access_token);
+      if (supabaseSessionId) tokenPayload.linked_session_id = supabaseSessionId;
       if (verification.role === 'Administrator') {
         tokenPayload.mfa = true;
       }
       if (verification.role === 'Teacher') {
         tokenPayload.assignments = verification.assignments || [];
+      }
+      await authStateService.recordSessionActivity(tokenPayload.session_id);
+      if (tokenPayload.linked_session_id &&
+          tokenPayload.linked_session_id !== tokenPayload.session_id) {
+        await authStateService.recordSessionActivity(tokenPayload.linked_session_id);
       }
       const sessionToken = signSessionToken(tokenPayload);
 
@@ -845,7 +859,30 @@ const authController = {
     try {
       const token = extractToken(req);
       if (token) await revokeSessionToken(token);
+      if (req.user && req.user.session_id) {
+        await authStateService.expireSessionActivity(req.user.session_id);
+      }
+      if (req.user && req.user.linked_session_id &&
+          req.user.linked_session_id !== req.user.session_id) {
+        await authStateService.expireSessionActivity(req.user.linked_session_id);
+      }
       return res.json({ ok: true, message: 'Logged out successfully.' });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async activity(req, res, next) {
+    try {
+      if (!req.user || !req.user.session_id) {
+        return res.status(401).json({ error: 'A valid session is required.' });
+      }
+      await authStateService.recordSessionActivity(req.user.session_id);
+      if (req.user.linked_session_id &&
+          req.user.linked_session_id !== req.user.session_id) {
+        await authStateService.recordSessionActivity(req.user.linked_session_id);
+      }
+      return res.json({ ok: true, expires_in: SESSION_IDLE_TIMEOUT_MS / 1000 });
     } catch (err) {
       next(err);
     }

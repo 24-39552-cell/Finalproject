@@ -270,8 +270,19 @@ const supabaseService = {
     return archivedRow;
   },
 
-  async permanentlyDeleteStudent(id) {
+  async permanentlyDeleteStudent(id, studentRecord = null) {
     const client = getPrivilegedSupabase();
+    const faceImage = extractStorageObjectRef(studentRecord);
+
+    if (faceImage) {
+      const { error: storageError } = await client.storage
+        .from(faceImage.bucket)
+        .remove([faceImage.path]);
+
+      if (storageError) throw storageError;
+      freshFaceUrlCache.delete(`${faceImage.bucket}/${faceImage.path}`);
+    }
+
     const { error: attError } = await client
       .from('attendance')
       .delete()

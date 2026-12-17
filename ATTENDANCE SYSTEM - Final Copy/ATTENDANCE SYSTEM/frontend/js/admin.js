@@ -587,6 +587,7 @@
         logoutPromise.finally(function () {
           window.setSupabaseAccessToken(null);
           localStorage.removeItem('att_user');
+          localStorage.removeItem('att_last_activity');
           sessionStorage.clear();
           window.location.href = 'login.html';
         });
@@ -607,10 +608,16 @@
       }
       return fetch('api/' + path, opts).then(function (res) {
         if (res.status === 401) {
-          localStorage.removeItem('att_user');
-          sessionStorage.clear();
-          window.location.href = 'login.html';
-          throw new Error('Unauthorized');
+          return res.clone().json().catch(function () { return {}; }).then(function (data) {
+            if (data.code === 'SESSION_TIMEOUT' && window.attendanceSessionTimeout) {
+              window.attendanceSessionTimeout.handleServerTimeout();
+            } else {
+              localStorage.removeItem('att_user');
+              sessionStorage.clear();
+              window.location.href = 'login.html';
+            }
+            throw new Error(data.error || 'Unauthorized');
+          });
         }
         return res;
       });

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { supabase } = require('../config/supabase');
 
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const SESSION_IDLE_TIMEOUT_MS = 7 * 60 * 1000;
 const RATE_LIMIT_SECRET = String(process.env.JWT_SECRET || '');
 let lastCleanupAt = 0;
 
@@ -217,6 +218,41 @@ async function isSessionTokenRevoked(token) {
   return Boolean(data);
 }
 
+function getSessionActivityKey(sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId.trim()) {
+    throw new Error('A session ID is required to track session activity.');
+  }
+  return hashOpaqueToken(`session-activity:${sessionId}`);
+}
+
+async function recordSessionActivity(sessionId) {
+  const now = Date.now();
+  const { error } = await supabase.from('revoked_session_tokens').upsert({
+    token_hash: getSessionActivityKey(sessionId),
+    created_at: new Date(now).toISOString(),
+    expires_at: new Date(now + SESSION_IDLE_TIMEOUT_MS).toISOString(),
+  }, { onConflict: 'token_hash' });
+  if (error) throw error;
+}
+
+async function isSessionActivityActive(sessionId) {
+  const { data, error } = await supabase
+    .from('revoked_session_tokens')
+    .select('expires_at')
+    .eq('token_hash', getSessionActivityKey(sessionId))
+    .maybeSingle();
+  if (error) throw error;
+  return Boolean(data && Date.parse(data.expires_at) > Date.now());
+}
+
+async function expireSessionActivity(sessionId) {
+  const { error } = await supabase
+    .from('revoked_session_tokens')
+    .delete()
+    .eq('token_hash', getSessionActivityKey(sessionId));
+  if (error) throw error;
+}
+
 async function revokeUserSessions(userId, revokedBefore = new Date()) {
   if (userId == null) return;
   const timestamp = revokedBefore instanceof Date
@@ -299,10 +335,14 @@ module.exports = {
   insertMfaTicket,
   invalidateMfaTicket,
   isSessionTokenRevoked,
+  isSessionActivityActive,
   isUserSessionRevoked,
+  expireSessionActivity,
+  recordSessionActivity,
   releaseMfaResend,
   reserveMfaResend,
   revokeSessionToken,
   revokeUserSessions,
+  SESSION_IDLE_TIMEOUT_MS,
   updateSupabaseAuthPasswordByEmail,
 };

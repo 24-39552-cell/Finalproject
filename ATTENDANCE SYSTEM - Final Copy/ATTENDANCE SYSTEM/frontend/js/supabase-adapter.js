@@ -800,9 +800,13 @@
         return response.json().catch(function () { return {}; }).then(function (data) {
           if (!response.ok) {
             if (response.status === 401) {
-              localStorage.removeItem('att_user');
-              sessionStorage.clear();
-              global.location.href = 'login.html';
+              if (data.code === 'SESSION_TIMEOUT' && global.attendanceSessionTimeout) {
+                global.attendanceSessionTimeout.handleServerTimeout();
+              } else {
+                localStorage.removeItem('att_user');
+                sessionStorage.clear();
+                global.location.href = 'login.html';
+              }
             }
             throw new Error(data.error || data.message || 'Server request failed (' + response.status + ').');
           }
@@ -1041,9 +1045,13 @@
               ? (data.error || data.message)
               : '';
             if (response.status === 401) {
-              localStorage.removeItem('att_user');
-              sessionStorage.clear();
-              global.location.href = 'login.html';
+              if (data && data.code === 'SESSION_TIMEOUT' && global.attendanceSessionTimeout) {
+                global.attendanceSessionTimeout.handleServerTimeout();
+              } else {
+                localStorage.removeItem('att_user');
+                sessionStorage.clear();
+                global.location.href = 'login.html';
+              }
             }
             throw new Error(message || 'Server request failed (' + response.status + ').');
           }
