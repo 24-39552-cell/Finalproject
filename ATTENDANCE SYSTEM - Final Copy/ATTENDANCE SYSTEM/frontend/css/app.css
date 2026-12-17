@@ -2855,7 +2855,7 @@ button.top-date.is-open .date-chevron {
   letter-spacing: -0.02em;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, lo, Monaco, Consolas, monospace;
 }
 
 .kiosk-header-actions {

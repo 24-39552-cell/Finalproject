@@ -1278,8 +1278,8 @@
           '<div class="gender-donut-total" id="dash-gender-total">' + Number(genderDist.total || 0) + '</div>' +
           '<div class="gender-donut-label">Total Students</div>' +
           '<div class="gender-donut-legend">' +
-          '<div class="gender-donut-leg-item"><span class="gender-dot men"></span><span>Men</span><strong id="dash-gender-men-pct">' + Number(genderDist.men_pct || 0) + '%</strong></div>' +
-          '<div class="gender-donut-leg-item"><span class="gender-dot women"></span><span>Women</span><strong id="dash-gender-women-pct">' + Number(genderDist.women_pct || 0) + '%</strong></div>' +
+          '<div class="gender-donut-leg-item"><span class="gender-dot men"></span><span>Male</span><strong id="dash-gender-men-pct">' + Number(genderDist.men_pct || 0) + '%</strong></div>' +
+          '<div class="gender-donut-leg-item"><span class="gender-dot women"></span><span>Female</span><strong id="dash-gender-women-pct">' + Number(genderDist.women_pct || 0) + '%</strong></div>' +
           '</div>' +
           '</div>' +
           '<div class="chart-tooltip" id="dash-gender-tooltip" role="tooltip" aria-hidden="true"></div>' +
@@ -1329,7 +1329,7 @@
         TEACHER_GENDER_CHART = new window.Chart(canvas.getContext('2d'), {
           type: 'doughnut',
           data: {
-            labels: ['Men', 'Women'],
+            labels: ['Male', 'Female'],
             datasets: [{
               data: counts,
               backgroundColor: ['#287A68', '#C05D8A'],
@@ -1363,11 +1363,11 @@
 
                   var dp = tooltipModel.dataPoints[0];
                   var meta = context.chart.$genderMeta || {};
-                  var isMen = dp.dataIndex === 0;
-                  var label = isMen ? 'Men' : 'Women';
-                  var count = isMen ? Number(meta.men || 0) : Number(meta.women || 0);
-                  var pct = isMen ? Number(meta.men_pct || 0) : Number(meta.women_pct || 0);
-                  var dotColor = isMen ? '#287A68' : '#C05D8A';
+                  var isMale = dp.dataIndex === 0;
+                  var label = isMale ? 'Male' : 'Female';
+                  var count = isMale ? Number((meta.men != null ? meta.men : meta.male) || 0) : Number((meta.women != null ? meta.women : meta.female) || 0);
+                  var pct = isMale ? Number((meta.men_pct != null ? meta.men_pct : meta.male_pct) || 0) : Number((meta.women_pct != null ? meta.women_pct : meta.female_pct) || 0);
+                  var dotColor = isMale ? '#287A68' : '#C05D8A';
 
                   tip.innerHTML =
                     '<div class="chart-tooltip-head">' +
