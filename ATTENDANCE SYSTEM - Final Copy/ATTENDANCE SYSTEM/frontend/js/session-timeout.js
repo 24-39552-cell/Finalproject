@@ -219,6 +219,7 @@
     clearTimers();
     try {
       global.localStorage.setItem(TIMEOUT_NOTICE_KEY, JSON.stringify({
+        id: sessionId + ':' + Date.now(),
         reason: 'inactivity',
         timestamp: Date.now(),
         session_id: sessionId,

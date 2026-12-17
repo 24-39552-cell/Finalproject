@@ -587,6 +587,7 @@
         logoutPromise.finally(function () {
           window.setSupabaseAccessToken(null);
           localStorage.removeItem('att_user');
+          localStorage.removeItem('att_timeout_notice');
           localStorage.removeItem('att_last_activity');
           sessionStorage.clear();
           window.location.href = 'login.html';
@@ -613,6 +614,7 @@
               window.attendanceSessionTimeout.handleServerTimeout();
             } else {
               localStorage.removeItem('att_user');
+          localStorage.removeItem('att_timeout_notice');
               sessionStorage.clear();
               window.location.href = 'login.html';
             }

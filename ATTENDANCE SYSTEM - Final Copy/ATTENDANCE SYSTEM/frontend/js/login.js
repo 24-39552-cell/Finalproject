@@ -172,10 +172,93 @@
     }
   } catch (e) {}
 
-  // Clear any legacy timeout notice so the login page appears cleanly without repeated alerts
-  try {
-    localStorage.removeItem("att_timeout_notice");
-  } catch (e) {}
+  var TIMEOUT_NOTICE_KEY = "att_timeout_notice";
+  var TIMEOUT_NOTICE_SHOWN_KEY = "att_timeout_notice_shown_id";
+  var TIMEOUT_NOTICE_TEXT = "Your session has expired due to prolonged inactivity. For your security, you have been automatically logged out. Please log in again to continue.";
+  var showingTimeoutNotice = false;
+
+  function readTimeoutNotice() {
+    try {
+      var raw = localStorage.getItem(TIMEOUT_NOTICE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || parsed.reason !== "inactivity") return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function getTimeoutNoticeId(notice) {
+    if (!notice) return "";
+    return String(notice.id || (String(notice.session_id || "") + ":" + String(notice.timestamp || "")));
+  }
+
+  function hideTimeoutNoticeBanner() {
+    if (!showingTimeoutNotice) return;
+    showingTimeoutNotice = false;
+    if (errTitle) {
+      errTitle.textContent = "";
+      errTitle.hidden = true;
+    }
+    err.classList.remove("show");
+  }
+
+  function clearTimeoutNoticeState() {
+    hideTimeoutNoticeBanner();
+    try {
+      localStorage.removeItem(TIMEOUT_NOTICE_KEY);
+    } catch (e) {}
+    try {
+      sessionStorage.removeItem(TIMEOUT_NOTICE_SHOWN_KEY);
+    } catch (e) {}
+  }
+
+  function syncTimeoutNoticeDisplay() {
+    if (getLockoutUntil() > Date.now()) return;
+    var notice = readTimeoutNotice();
+    if (!notice) {
+      hideTimeoutNoticeBanner();
+      return;
+    }
+    var noticeId = getTimeoutNoticeId(notice);
+    var alreadyShownInTab = null;
+    try {
+      alreadyShownInTab = sessionStorage.getItem(TIMEOUT_NOTICE_SHOWN_KEY);
+    } catch (e) {}
+
+    if (alreadyShownInTab && alreadyShownInTab === noticeId) {
+      hideTimeoutNoticeBanner();
+      return;
+    }
+
+    if (errTitle) {
+      errTitle.textContent = "Session Expired";
+      errTitle.hidden = false;
+    }
+    errText.textContent = TIMEOUT_NOTICE_TEXT;
+    err.classList.add("show");
+    showingTimeoutNotice = true;
+    try {
+      sessionStorage.setItem(TIMEOUT_NOTICE_SHOWN_KEY, noticeId);
+    } catch (e) {}
+  }
+
+  syncTimeoutNoticeDisplay();
+
+  if (user) user.addEventListener("input", clearTimeoutNoticeState);
+  if (pass) pass.addEventListener("input", clearTimeoutNoticeState);
+  window.addEventListener("storage", function (event) {
+    if (event.key !== TIMEOUT_NOTICE_KEY) return;
+    if (!event.newValue) {
+      hideTimeoutNoticeBanner();
+      try {
+        sessionStorage.removeItem(TIMEOUT_NOTICE_SHOWN_KEY);
+      } catch (e) {}
+    } else {
+      syncTimeoutNoticeDisplay();
+    }
+  });
 
   if (forgotPasswordToggle && forgotPasswordDialog && forgotPasswordForm) {
     var previousBodyOverflow = "";
@@ -423,6 +506,7 @@
       return;
     }
 
+    clearTimeoutNoticeState();
     err.classList.remove("show");
     sessionStorage.removeItem("att_user");
     sessionStorage.removeItem("att_mfa_pending");
