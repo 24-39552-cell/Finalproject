@@ -206,6 +206,9 @@
     stopped = true;
     clearTimers();
     clearLocalSession();
+    try {
+      global.localStorage.removeItem(TIMEOUT_NOTICE_KEY);
+    } catch (error) {}
     redirectToLogin();
   }
 

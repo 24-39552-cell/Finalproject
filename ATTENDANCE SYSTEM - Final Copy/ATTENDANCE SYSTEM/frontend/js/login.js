@@ -172,16 +172,9 @@
     }
   } catch (e) {}
 
+  // Clear any legacy timeout notice so the login page appears cleanly without repeated alerts
   try {
-    var timeoutNotice = JSON.parse(localStorage.getItem("att_timeout_notice") || "null");
-    if (timeoutNotice && timeoutNotice.reason === "inactivity") {
-      if (errTitle) {
-        errTitle.textContent = "Session Expired";
-        errTitle.hidden = false;
-      }
-      errText.textContent = "Your session has expired due to prolonged inactivity. For your security, you have been automatically logged out. Please log in again to continue.";
-      err.classList.add("show");
-    }
+    localStorage.removeItem("att_timeout_notice");
   } catch (e) {}
 
   if (forgotPasswordToggle && forgotPasswordDialog && forgotPasswordForm) {
