@@ -11,6 +11,7 @@
 const crypto = require('crypto');
 const supabaseService = require('../backend/services/supabaseService');
 const attendanceService = require('../backend/services/attendanceService');
+const attendanceSessionService = require('../backend/services/attendanceSessionService');
 const faceRecognitionService = require('../backend/services/faceRecognitionService');
 const deviceFeedbackService = require('../backend/services/deviceFeedbackService');
 const { signStreamToken, verifyStreamToken } = require('../backend/middleware/auth');
@@ -1040,9 +1041,22 @@ const cameraController = {
 
       const deviceId = normalizeDeviceId(req.params.deviceId);
       const active = getActiveCommand(deviceId);
+      const currentCommand = active ? active.command : null;
       const assignmentId = req.query.assignment_id
         ? parseInt(req.query.assignment_id, 10)
         : (active && active.assignment_id ? Number(active.assignment_id) : null);
+
+      if (!active || active.command !== 'attendance' ||
+          (assignmentId && !attendanceSessionService.isSessionActive(assignmentId))) {
+        return res.status(403).json({
+          ok: false,
+          allowed: false,
+          buzzer: 'error',
+          reason: 'session_inactive',
+          error: 'Attendance session has not been started by the assigned teacher or has already ended.',
+          command: currentCommand,
+        });
+      }
 
       const deviceKey =
         req.headers['x-device-key'] ||
@@ -1063,7 +1077,6 @@ const cameraController = {
       }
 
       recordIncomingFrame(deviceId, jpegBuf);
-      const currentCommand = active ? active.command : null;
 
       if (scanInFlight.get(deviceId)) {
         return res.json({ ok: false, reason: 'busy', command: currentCommand });

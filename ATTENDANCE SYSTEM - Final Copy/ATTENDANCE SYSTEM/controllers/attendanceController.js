@@ -4,6 +4,7 @@
  */
 const { supabase } = require('../backend/config/supabase');
 const attendanceService = require('../backend/services/attendanceService');
+const attendanceSessionService = require('../backend/services/attendanceSessionService');
 const supabaseService = require('../backend/services/supabaseService');
 const { extractFaceImageUrl } = require('../backend/services/faceRecognitionService');
 const {
@@ -49,6 +50,68 @@ function mapAttendanceRecord(record) {
 }
 
 const attendanceController = {
+  async startSession(req, res, next) {
+    try {
+      const assignmentId = Number(req.body && req.body.assignment_id);
+      if (!Number.isSafeInteger(assignmentId) || assignmentId < 1) {
+        return res.status(400).json({ error: 'assignment_id must be a positive integer.' });
+      }
+      const teacherId = req.user && (req.user.id || req.user.user_id);
+      const assignments = await getTeacherAssignments(req);
+      const matched = (assignments || []).find((a) => String(a.id) === String(assignmentId));
+      if (!matched) {
+        return res.status(403).json({ error: 'Forbidden: You are not assigned to this class or section.' });
+      }
+
+      const session = attendanceSessionService.startSession({
+        assignment_id: matched.id,
+        teacher_id: teacherId,
+        section_id: matched.section_id || null,
+      });
+      return res.json({ ok: true, active: true, session });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async endSession(req, res, next) {
+    try {
+      const assignmentId = Number(req.body && req.body.assignment_id);
+      if (!Number.isSafeInteger(assignmentId) || assignmentId < 1) {
+        return res.status(400).json({ error: 'assignment_id must be a positive integer.' });
+      }
+      const assignments = await getTeacherAssignments(req);
+      const matched = (assignments || []).find((a) => String(a.id) === String(assignmentId));
+      if (!matched) {
+        return res.status(403).json({ error: 'Forbidden: You are not assigned to this class or section.' });
+      }
+
+      const ended = attendanceSessionService.endSession({ assignment_id: matched.id });
+      return res.json({ ok: true, active: false, ended });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async getSessionStatus(req, res, next) {
+    try {
+      const assignmentId = Number(req.query && req.query.assignment_id);
+      if (!Number.isSafeInteger(assignmentId) || assignmentId < 1) {
+        return res.status(400).json({ error: 'assignment_id must be a positive integer.' });
+      }
+      const assignments = await getTeacherAssignments(req);
+      const matched = (assignments || []).find((a) => String(a.id) === String(assignmentId));
+      if (!matched) {
+        return res.status(403).json({ error: 'Forbidden: You are not assigned to this class or section.' });
+      }
+
+      const session = attendanceSessionService.getSession(matched.id);
+      return res.json({ ok: true, active: Boolean(session), session });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
   /**
    * IoT Device Scan endpoint for ESP32 and ESP32-CAM
    * Accepts { student_id, method, timestamp, assignment_id, device_key }

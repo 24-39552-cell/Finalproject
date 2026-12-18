@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { supabase } = require('../config/supabase');
 const supabaseService = require('./supabaseService');
+const attendanceSessionService = require('./attendanceSessionService');
 const {
   getPhilippineDateTime,
   getPhilippineDateTimeFromISO,
@@ -218,6 +219,17 @@ const attendanceService = {
       throw {
         status: 422,
         message: 'Student is not assigned to a section.',
+        buzzer: 'error',
+        allowed: false,
+      };
+    }
+
+    // 2b. Verify the assigned teacher has started an active attendance session for this assignment
+    if (!attendanceSessionService.isSessionActive(resolvedAssignmentId, assignmentRecord)) {
+      throw {
+        status: 403,
+        code: 'ATTENDANCE_SESSION_INACTIVE',
+        message: 'Attendance session has not been started by the assigned teacher or has already ended.',
         buzzer: 'error',
         allowed: false,
       };

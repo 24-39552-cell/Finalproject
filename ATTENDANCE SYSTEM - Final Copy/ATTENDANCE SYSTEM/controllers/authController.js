@@ -8,6 +8,7 @@ const bcrypt = require('bcryptjs');
 const { supabase, createAuthClient } = require('../backend/config/supabase');
 const supabaseService = require('../backend/services/supabaseService');
 const authStateService = require('../backend/services/authStateService');
+const attendanceSessionService = require('../backend/services/attendanceSessionService');
 const mfaService = require('../backend/services/mfaService');
 const passwordHistoryService = require('../backend/services/passwordHistoryService');
 const {
@@ -865,6 +866,9 @@ const authController = {
       if (req.user && req.user.linked_session_id &&
           req.user.linked_session_id !== req.user.session_id) {
         await authStateService.expireSessionActivity(req.user.linked_session_id);
+      }
+      if (req.user && req.user.role === 'Teacher') {
+        attendanceSessionService.endSessionsForTeacher(req.user.id || req.user.user_id);
       }
       return res.json({ ok: true, message: 'Logged out successfully.' });
     } catch (err) {

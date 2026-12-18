@@ -93,6 +93,9 @@ router.post('/auth/reset-password', authLimiter, authController.resetPassword);
 router.get(['/dashboard', '/dashboard.php'], requireAuth, dashboardController.getSummary);
 
 // --- 3. ATTENDANCE & IOT SCAN (ESP32 / ESP32-CAM) ---
+router.post('/attendance/sessions/start', requireTeacherOnly, attendanceController.startSession);
+router.post('/attendance/sessions/end', requireTeacherOnly, attendanceController.endSession);
+router.get('/attendance/sessions/status', requireTeacherOnly, attendanceController.getSessionStatus);
 // IoT scan validated via device_key and rate-limited
 router.post('/attendance/scan', scanLimiter, attendanceController.deviceScan);
 

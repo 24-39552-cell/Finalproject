@@ -3434,6 +3434,29 @@
     };
   }
 
+  function attendanceSessionApi(action, assignmentId, keepalive) {
+    if (!assignmentId) return Promise.resolve(null);
+    var headers = { 'Content-Type': 'application/json' };
+    if (AUTH && AUTH.token) {
+      headers['X-Session-Token'] = AUTH.token;
+      headers['Authorization'] = 'Bearer ' + AUTH.token;
+    }
+    return fetch('/api/attendance/sessions/' + action, {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: Boolean(keepalive),
+      headers: headers,
+      body: JSON.stringify({ assignment_id: Number(assignmentId) })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          throw new Error(data.error || ('Unable to ' + action + ' attendance session.'));
+        }
+        return data;
+      });
+    });
+  }
+
   function openAttendanceKiosk(assignmentId) {
     var assignment = (AUTH.assignments || []).concat(SCHEDULES || []).filter(function (a) {
       return String(a.id) === String(assignmentId) || String(a.assignment_id) === String(assignmentId);
@@ -3850,9 +3873,17 @@
 
     startKioskFingerprintPolling(assignment.section_id);
     startKioskAttendancePolling(assignment.id || assignment.assignment_id);
+    attendanceSessionApi('start', assignment.id || assignment.assignment_id, false).catch(function (error) {
+      toast((error && error.message) || 'Unable to start attendance session.');
+    });
   }
 
   function closeAttendanceKiosk() {
+    if (CURRENT_KIOSK_ASSIGNMENT) {
+      var closingAssignmentId = CURRENT_KIOSK_ASSIGNMENT.id || CURRENT_KIOSK_ASSIGNMENT.assignment_id;
+      CURRENT_KIOSK_ASSIGNMENT = null;
+      attendanceSessionApi('end', closingAssignmentId, true).catch(function () { });
+    }
     if (typeof KIOSK_FLASH_OFF === 'function') {
       KIOSK_FLASH_OFF(true);
       KIOSK_FLASH_OFF = null;
