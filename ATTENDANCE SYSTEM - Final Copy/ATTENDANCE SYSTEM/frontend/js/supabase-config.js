@@ -182,7 +182,9 @@
         if (session) {
           session.auth_access_token = data.access_token;
           session.auth_refresh_token = data.refresh_token;
-          session.token = data.access_token;
+          if (!session.token || String(session.token).split('.').length !== 2) {
+            session.token = data.access_token;
+          }
           session.auth_expires_at = Date.now() + (Number(data.expires_in) || 3600) * 1000;
           localStorage.setItem('att_user', JSON.stringify(session));
         }

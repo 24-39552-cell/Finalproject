@@ -95,9 +95,56 @@
     AUTH = JSON.parse(localStorage.getItem('att_user'));
   } catch (err) { }
 
-  if (!AUTH || AUTH.role !== 'Teacher') {
+  function normalizeRole(role) {
+    var value = String(role || '').trim().toLowerCase();
+    return value === 'teacher' ? 'Teacher' : null;
+  }
+
+  if (!AUTH || normalizeRole(AUTH.role) !== 'Teacher') {
     window.location.href = 'login.html';
     return;
+  }
+
+  if (typeof window.setSupabaseAccessToken === 'function') {
+    window.setSupabaseAccessToken(AUTH.auth_access_token || AUTH.token, AUTH.auth_refresh_token);
+  }
+
+  function verifyTeacherSession() {
+    var token = AUTH.token || AUTH.auth_access_token;
+    if (typeof token === 'string' && token.split('.').length === 2) {
+      var apiBase = (window.location.port === '5500' || window.location.port === '5501')
+        ? 'http://localhost:3000'
+        : '';
+      return fetch(apiBase + '/api/auth/me', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+          'X-Session-Token': token
+        },
+        credentials: 'include'
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          if (response.status === 401 && data.code === 'SESSION_TIMEOUT' && window.attendanceSessionTimeout) {
+            window.attendanceSessionTimeout.handleServerTimeout();
+            throw new Error('Session expired.');
+          }
+          if (!response.ok || !data.ok || normalizeRole(data.role) !== 'Teacher') {
+            throw new Error('Teacher session is invalid.');
+          }
+          return data;
+        });
+      });
+    }
+    if (typeof token === 'string' && token.split('.').length === 3 && typeof window.supabaseAuthFetch === 'function') {
+      return window.supabaseAuthFetch('/auth/v1/user').then(function (authUser) {
+        if (!authUser || !authUser.id || (AUTH.auth_user_id && authUser.id !== AUTH.auth_user_id)) {
+          throw new Error('Teacher session is invalid.');
+        }
+        return authUser;
+      });
+    }
+    return Promise.resolve(AUTH);
   }
 
   // Update header display
@@ -5480,13 +5527,22 @@
   var kioskParams = new URLSearchParams(window.location.search);
   var startKioskOnLoad = kioskParams.get('start_kiosk') === '1';
   var initialKioskAssignmentId = kioskParams.get('assignment_id');
-  refreshTeacherProfile().then(loadMyStudents).finally(function () {
-    if (startKioskOnLoad) {
-      go('schedule');
-      openAttendanceKiosk(initialKioskAssignmentId);
-    } else {
-      go('dash');
-    }
+  verifyTeacherSession().then(function () {
+    return refreshTeacherProfile().then(loadMyStudents).finally(function () {
+      if (startKioskOnLoad) {
+        go('schedule');
+        openAttendanceKiosk(initialKioskAssignmentId);
+      } else {
+        go('dash');
+      }
+    });
+  }).catch(function () {
+    if (window.setSupabaseAccessToken) window.setSupabaseAccessToken(null);
+    localStorage.removeItem('att_user');
+    localStorage.removeItem('att_timeout_notice');
+    sessionStorage.removeItem('att_user');
+    sessionStorage.removeItem('att_mfa_pending');
+    window.location.href = 'login.html';
   });
 
 })();
