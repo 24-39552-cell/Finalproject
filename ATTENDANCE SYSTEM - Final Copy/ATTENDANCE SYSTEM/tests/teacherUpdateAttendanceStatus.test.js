@@ -149,4 +149,21 @@ test('Teacher can update status for assigned class and Activity Log records prev
   assert.match(state.logs[0].details, /New Status: Excused/);
   assert.match(state.logs[0].details, /Teacher: King \(king@school\.edu\)/);
   assert.match(state.logs[0].details, /PHT/);
+
+  // Excused record cannot be changed to Absent via direct API request -> 403
+  const excusedToAbsentRes = mockRes();
+  await attendanceController.update(
+    {
+      params: { id: '55' },
+      query: {},
+      body: { status: 'Absent' },
+      user: { id: 10, role: 'Teacher', full_name: 'King', email: 'king@school.edu' },
+      ip: '127.0.0.1',
+    },
+    excusedToAbsentRes,
+    (err) => { throw err; }
+  );
+  assert.equal(excusedToAbsentRes.statusCode, 403);
+  assert.equal(state.record.status, 'Excused');
+  assert.equal(state.logs.length, 1);
 });

@@ -2109,8 +2109,6 @@
           var toggleBtn = '';
           if (a.status === 'Absent') {
             toggleBtn = btn('tg', a.id, 'Change to Excused');
-          } else if (a.status === 'Excused') {
-            toggleBtn = btn('tg', a.id, 'Change to Absent');
           }
           var photoUrl = resolveStudentPhotoUrl(a);
           var stuCell = '<button type="button" class="att-stu-btn" data-a="va" data-id="' + e(a.id) + '" title="View student attendance details">' +
@@ -5358,13 +5356,16 @@
         if (!a) return toast('Attendance record not found.');
         var cur = a.status || 'Present';
         var stuName = a.student_name || 'Student';
+        var statusOptions = cur === 'Excused'
+          ? ['Present', 'Late', 'Excused']
+          : ['Present', 'Late', 'Absent', 'Excused'];
         openForm(
           'Update Status: ' + stuName,
           [
             {
               k: 'status',
               l: 'Attendance Status (Current: ' + cur + ')',
-              o: ['Present', 'Late', 'Absent', 'Excused'],
+              o: statusOptions,
               v: cur
             }
           ],
@@ -5439,12 +5440,11 @@
     tg: function (attendanceId) {
       apiJSON('attendance.php').then(function (rows) {
         var a = (rows || []).filter(function (r) { return String(r.id) === String(attendanceId); })[0];
-        if (!a || (a.status !== 'Absent' && a.status !== 'Excused')) return;
-        var newStatus = a.status === 'Absent' ? 'Excused' : 'Absent';
+        if (!a || a.status !== 'Absent') return;
         apiPatch('attendance.php?id=' + attendanceId, {
-          status: newStatus
+          status: 'Excused'
         }).then(function () {
-          toast('Status changed to ' + newStatus);
+          toast('Status changed to Excused');
           if (V === 'att') fetchAttendanceTable();
         }).catch(function (err) {
           toast(err.message);
