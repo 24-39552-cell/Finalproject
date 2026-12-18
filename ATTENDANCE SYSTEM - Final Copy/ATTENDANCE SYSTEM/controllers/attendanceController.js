@@ -443,9 +443,9 @@ const attendanceController = {
         user_name: actorName,
         user_label: actorAccount,
         role: req.user ? req.user.role : 'Staff',
-        action: 'Update Attendance',
+        action: 'Attendance Status Updated',
         category: 'Manual Attendance Modification',
-        details: `Updated ${studentLabel} attendance status from ${previousStatus} to ${nextStatus} by ${actorAccount} on ${updatedAtPht} PHT (Attendance #${id}).`,
+        details: `Attendance Status Updated — Student: ${studentLabel} | Previous Status: ${previousStatus} | New Status: ${nextStatus} | Teacher: ${actorAccount} | Date & Time: ${updatedAtPht} PHT.`,
         ip_address: req.ip,
       });
 

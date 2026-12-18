@@ -2926,6 +2926,14 @@
         KIOSK_CAM_FEEDBACK_TIMER = null;
       }
       var camResult = $('#kiosk-cam-result');
+      var camPhoto = $('#kiosk-cam-result-photo');
+      var camName = $('#kiosk-cam-result-name');
+      var camMsg = $('#kiosk-cam-result-message');
+      var camMeta = $('#kiosk-cam-result-meta');
+      if (camPhoto) camPhoto.innerHTML = '';
+      if (camName) camName.textContent = '';
+      if (camMsg) camMsg.textContent = '';
+      if (camMeta) camMeta.textContent = '';
       if (camResult) {
         camResult.hidden = true;
         camResult.classList.remove('is-unregistered');
@@ -3042,6 +3050,7 @@
     var camInstruction = $('#kiosk-camera-instruction');
     var camEventsTimer = null;
     var camEventsStopped = false;
+    var camSessionStartedAt = new Date().toISOString();
     var lastEventSeq = 0;
     var camStreamPending = false;
     var camStreamRetryAt = 0;
@@ -3226,7 +3235,12 @@
       var controller = typeof AbortController === 'function' ? new AbortController() : null;
       camEventsController = controller;
       var requestOptions = controller ? { signal: controller.signal } : {};
-      cameraApi('devices/' + encodeURIComponent(CAMERA_DEVICE_ID) + '/events?after_seq=' + lastEventSeq, requestOptions).then(function (res) {
+      cameraApi(
+        'devices/' + encodeURIComponent(CAMERA_DEVICE_ID) +
+        '/events?after_seq=' + lastEventSeq +
+        '&since=' + encodeURIComponent(camSessionStartedAt),
+        requestOptions
+      ).then(function (res) {
         if (camEventsStopped || stopped || !camEnabled || pollGeneration !== camEventsGeneration) return;
         camConnected = Boolean(res && res.connected);
         camFrameOnline = Boolean(res && res.online);
@@ -3871,6 +3885,7 @@
       updateKioskFullscreenButton();
     }
 
+    resetKioskFingerprintFeedback();
     startKioskFingerprintPolling(assignment.section_id);
     startKioskAttendancePolling(assignment.id || assignment.assignment_id);
     attendanceSessionApi('start', assignment.id || assignment.assignment_id, false).catch(function (error) {
@@ -5358,14 +5373,61 @@
             if (!nextStatus || nextStatus === cur) {
               return Promise.resolve();
             }
-            if (!window.confirm('Update ' + stuName + '\'s attendance status from ' + cur + ' to ' + nextStatus + '?')) {
-              return Promise.resolve();
-            }
-            return apiPatch('attendance.php?id=' + attId, {
-              status: nextStatus
-            }).then(function () {
-              toast('Attendance status updated from ' + cur + ' to ' + nextStatus + '.');
-              if (V === 'att') fetchAttendanceTable();
+
+            return new Promise(function (resolve, reject) {
+              var settled = false;
+              function finish(fn, arg) {
+                if (settled) return;
+                settled = true;
+                DG.removeEventListener('close', onDialogClose);
+                fn(arg);
+              }
+              function onDialogClose() {
+                finish(resolve);
+              }
+
+              $('#dt').textContent = 'Confirm Attendance Status Update';
+              dialogCallback = null;
+              DF.innerHTML =
+                '<p id="fe" class="error" role="alert"></p>' +
+                '<p style="margin:0 0 .75rem;line-height:1.5">Are you sure you want to update <strong>' + e(stuName) +
+                '</strong>\'s attendance status from <strong>' + e(cur) + '</strong> to <strong>' + e(nextStatus) + '</strong>?</p>' +
+                '<p class="mut" style="margin:0 0 1.25rem">This change will be saved to the attendance records.</p>' +
+                '<div class="dact">' +
+                '<button type="button" class="sb" id="att-confirm-cancel" style="padding:.5rem 1rem">Cancel</button>' +
+                '<button type="button" class="btn" id="att-confirm-submit">Confirm Update</button>' +
+                '</div>';
+
+              var cancelBtn = $('#att-confirm-cancel');
+              var confirmBtn = $('#att-confirm-submit');
+              DG.addEventListener('close', onDialogClose);
+
+              if (cancelBtn) {
+                cancelBtn.addEventListener('click', function () {
+                  finish(resolve);
+                });
+              }
+
+              if (confirmBtn) {
+                confirmBtn.addEventListener('click', function () {
+                  if (confirmBtn.disabled) return;
+                  confirmBtn.disabled = true;
+                  if (cancelBtn) cancelBtn.disabled = true;
+                  confirmBtn.textContent = 'Updating…';
+                  apiPatch('attendance.php?id=' + attId, {
+                    status: nextStatus
+                  }).then(function () {
+                    toast('Attendance status updated from ' + cur + ' to ' + nextStatus + '.');
+                    if (V === 'att') fetchAttendanceTable();
+                    finish(resolve);
+                  }).catch(function (err) {
+                    confirmBtn.disabled = false;
+                    if (cancelBtn) cancelBtn.disabled = false;
+                    confirmBtn.textContent = 'Confirm Update';
+                    finish(reject, err);
+                  });
+                });
+              }
             });
           }
         );

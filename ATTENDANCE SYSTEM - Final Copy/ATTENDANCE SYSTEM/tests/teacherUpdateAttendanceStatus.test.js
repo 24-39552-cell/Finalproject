@@ -144,7 +144,9 @@ test('Teacher can update status for assigned class and Activity Log records prev
   assert.equal(okRes.body.status, 'Excused');
   assert.equal(state.record.status, 'Excused');
   assert.equal(state.logs.length, 1);
-  assert.match(state.logs[0].details, /from Late to Excused/);
-  assert.match(state.logs[0].details, /King \(king@school\.edu\)/);
+  assert.equal(state.logs[0].action, 'Attendance Status Updated');
+  assert.match(state.logs[0].details, /Previous Status: Late/);
+  assert.match(state.logs[0].details, /New Status: Excused/);
+  assert.match(state.logs[0].details, /Teacher: King \(king@school\.edu\)/);
   assert.match(state.logs[0].details, /PHT/);
 });
