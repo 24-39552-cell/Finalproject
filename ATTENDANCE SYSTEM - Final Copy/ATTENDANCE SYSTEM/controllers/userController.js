@@ -41,6 +41,52 @@ function getSafeErrorCode(error) {
   return /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'unknown';
 }
 
+const CORE_ARCHIVED_USER_COLUMNS = new Set([
+  'id',
+  'email',
+  'role',
+  'full_name',
+  'is_archived',
+  'archived_at',
+  'archived_by',
+]);
+
+function extractMissingSchemaColumn(err, tableName) {
+  if (!err) return null;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  if (code !== 'PGRST204' && code !== '42703' && !/schema cache|does not exist/i.test(msg)) {
+    return null;
+  }
+  const pgrstMatch = msg.match(new RegExp(`Could not find the '([^']+)' column of '${tableName}'`, 'i'));
+  if (pgrstMatch) return pgrstMatch[1];
+  const pgMatch = msg.match(/column "([^"]+)" of relation/i);
+  return pgMatch ? pgMatch[1] : null;
+}
+
+async function insertArchivedUserWithSchemaFallback(db, archivedUser) {
+  const payload = { ...archivedUser };
+  const strippedColumns = new Set();
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { error } = await db.from('archived_users').insert([payload]);
+    if (!error) return;
+
+    const missingCol = extractMissingSchemaColumn(error, 'archived_users');
+    if (
+      !missingCol ||
+      CORE_ARCHIVED_USER_COLUMNS.has(missingCol) ||
+      strippedColumns.has(missingCol) ||
+      !Object.prototype.hasOwnProperty.call(payload, missingCol)
+    ) {
+      throw mapArchiveSchemaError(error);
+    }
+
+    strippedColumns.add(missingCol);
+    delete payload[missingCol];
+  }
+}
+
 async function validateUniqueTeacherAssignments(desiredAssignments, excludeUserId = null) {
   if (!desiredAssignments || !desiredAssignments.length) return null;
 
@@ -788,8 +834,7 @@ const userController = {
 
         if (!archivedViaRpc) {
           const archivedUser = { ...targetUser, ...archivePatch, is_active: false };
-          const { error: uInsErr } = await db.from('archived_users').insert([archivedUser]);
-          if (uInsErr) throw mapArchiveSchemaError(uInsErr);
+          await insertArchivedUserWithSchemaFallback(db, archivedUser);
           const { error: uDelErr } = await db.from('users').delete().eq('id', id);
           if (uDelErr) {
             try { await db.from('archived_users').delete().eq('id', id); } catch (_e) {}
