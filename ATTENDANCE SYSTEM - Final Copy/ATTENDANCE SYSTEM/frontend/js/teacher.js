@@ -5356,16 +5356,13 @@
         if (!a) return toast('Attendance record not found.');
         var cur = a.status || 'Present';
         var stuName = a.student_name || 'Student';
-        var statusOptions = cur === 'Excused'
-          ? ['Present', 'Late', 'Excused']
-          : ['Present', 'Late', 'Absent', 'Excused'];
         openForm(
           'Update Status: ' + stuName,
           [
             {
               k: 'status',
               l: 'Attendance Status (Current: ' + cur + ')',
-              o: statusOptions,
+              o: ['Present', 'Late', 'Absent', 'Excused'],
               v: cur
             }
           ],

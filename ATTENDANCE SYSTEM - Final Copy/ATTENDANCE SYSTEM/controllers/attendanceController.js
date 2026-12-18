@@ -406,10 +406,6 @@ const attendanceController = {
         return res.status(404).json({ error: 'Attendance record not found.' });
       }
 
-      if (existing.status === 'Excused' && status === 'Absent') {
-        return res.status(403).json({ error: 'Excused attendance records cannot be changed to Absent.' });
-      }
-
       const assignments = await getTeacherAssignments(req);
       if (assignments) {
         if (!assignments.some((assignment) =>
