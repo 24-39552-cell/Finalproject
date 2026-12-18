@@ -2125,7 +2125,7 @@
             e(a.subject_name || '—'),
             bd(a.status),
             e(a.method),
-            btn('va', a.id, 'View Details') + toggleBtn
+            btn('va', a.id, 'View Details') + btn('corr', a.id, 'Update Status') + toggleBtn
           ];
         })
       ) +
@@ -5332,6 +5332,45 @@
         if (V === 'att') fetchAttendanceTable();
       }).catch(function (err) {
         toast(err.message);
+      });
+    },
+
+    corr: function (attId) {
+      var cached = (LAST_ATT_ROWS || []).filter(function (r) { return String(r.id) === String(attId); })[0];
+      var loadRecord = cached ? Promise.resolve([cached]) : apiJSON('attendance.php');
+      loadRecord.then(function (rows) {
+        var a = (rows || []).filter(function (r) { return String(r.id) === String(attId); })[0];
+        if (!a) return toast('Attendance record not found.');
+        var cur = a.status || 'Present';
+        var stuName = a.student_name || 'Student';
+        openForm(
+          'Update Status: ' + stuName,
+          [
+            {
+              k: 'status',
+              l: 'Attendance Status (Current: ' + cur + ')',
+              o: ['Present', 'Late', 'Absent', 'Excused'],
+              v: cur
+            }
+          ],
+          function (formData) {
+            var nextStatus = formData.status;
+            if (!nextStatus || nextStatus === cur) {
+              return Promise.resolve();
+            }
+            if (!window.confirm('Update ' + stuName + '\'s attendance status from ' + cur + ' to ' + nextStatus + '?')) {
+              return Promise.resolve();
+            }
+            return apiPatch('attendance.php?id=' + attId, {
+              status: nextStatus
+            }).then(function () {
+              toast('Attendance status updated from ' + cur + ' to ' + nextStatus + '.');
+              if (V === 'att') fetchAttendanceTable();
+            });
+          }
+        );
+      }).catch(function (err) {
+        toast((err && err.message) || 'Could not load attendance record.');
       });
     },
 

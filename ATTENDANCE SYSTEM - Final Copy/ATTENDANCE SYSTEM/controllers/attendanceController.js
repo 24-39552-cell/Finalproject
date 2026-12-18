@@ -9,6 +9,7 @@ const supabaseService = require('../backend/services/supabaseService');
 const { extractFaceImageUrl } = require('../backend/services/faceRecognitionService');
 const {
   getPhilippineDateTime,
+  formatPHT,
   isValidDate,
 } = require('../backend/utils/time');
 const { validateManualAttendanceSchedule } = require('../backend/utils/scheduleValidation');
@@ -390,15 +391,24 @@ const attendanceController = {
         return res.status(400).json({ error: 'Attendance ID is required.' });
       }
 
+      const allowedStatuses = ['Present', 'Late', 'Absent', 'Excused'];
+      if (status !== undefined && !allowedStatuses.includes(status)) {
+        return res.status(400).json({ error: 'status must be Present, Late, Absent, or Excused.' });
+      }
+
+      const { data: existing, error: existingError } = await supabase
+        .from('attendance')
+        .select('id, status, date, time_in, assignment_id, student_id, students(full_name, student_id, section_id)')
+        .eq('id', id)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (!existing) {
+        return res.status(404).json({ error: 'Attendance record not found.' });
+      }
+
       const assignments = await getTeacherAssignments(req);
       if (assignments) {
-        const { data: existing, error: existingError } = await supabase
-          .from('attendance')
-          .select('assignment_id, students(section_id)')
-          .eq('id', id)
-          .maybeSingle();
-        if (existingError) throw existingError;
-        if (!existing || !assignments.some((assignment) =>
+        if (!assignments.some((assignment) =>
           String(assignment.id) === String(existing.assignment_id) &&
           String(assignment.section_id) === String(existing.students && existing.students.section_id)
         )) {
@@ -418,17 +428,28 @@ const attendanceController = {
 
       if (error) throw error;
 
+      const previousStatus = existing.status || 'Unknown';
+      const nextStatus = (data && data.status) || status || previousStatus;
+      const studentObj = existing.students || {};
+      const studentLabel = studentObj.full_name
+        ? `${studentObj.full_name}${studentObj.student_id ? ` (${studentObj.student_id})` : ''}`
+        : `Attendance #${id}`;
+      const actorName = req.user ? (req.user.full_name || req.user.email || req.user.username || 'Staff') : 'Staff';
+      const actorAccount = req.user && req.user.email ? `${actorName} (${req.user.email})` : actorName;
+      const updatedAtPht = formatPHT(new Date());
+
       await supabaseService.createLog({
         user_id: req.user ? req.user.id : null,
-        user_name: req.user ? req.user.full_name : 'Staff',
+        user_name: actorName,
+        user_label: actorAccount,
         role: req.user ? req.user.role : 'Staff',
         action: 'Update Attendance',
         category: 'Manual Attendance Modification',
-        details: `Updated a student's attendance status: Attendance #${id} to ${status}.`,
+        details: `Updated ${studentLabel} attendance status from ${previousStatus} to ${nextStatus} by ${actorAccount} on ${updatedAtPht} PHT (Attendance #${id}).`,
         ip_address: req.ip,
       });
 
-      return res.json({ ok: true, data });
+      return res.json({ ok: true, data, previous_status: previousStatus, status: nextStatus });
     } catch (err) {
       next(err);
     }
